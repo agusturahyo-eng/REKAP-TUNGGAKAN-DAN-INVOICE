@@ -379,7 +379,18 @@ END $ inject $;</pre>
         </div>
 
         <div class="mb-3">
-          <label class="form-label fw-bold mb-1">1. Pilih Jenis Layanan:</label>
+          <label class="form-label fw-bold text-primary mb-1">1. Filter Petugas:</label>
+          <select id="dlPetugas" class="form-select form-select-sm fw-bold border-primary text-dark">
+            <option value="semua">👥 Semua Petugas (Gabung 1 Sheet)</option>
+            <option value="pisah_sheet">📑 Semua Petugas (Pisah Sheet Per Petugas dalam 1 File)</option>
+          </select>
+          <div id="infoDlPetugasMaster" class="text-muted mt-1 d-none" style="font-size:0.72rem;">
+            💡 Untuk Master Pelanggan (<code>dataplg3</code>), sistem otomatis mencocokkan petugas dari rute <b>KDDK</b> &amp; <b>Daya &gt; 33.000 (PLN)</b>.
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label fw-bold mb-1">2. Pilih Jenis Layanan:</label>
           <select id="dlJenisLayanan" class="form-select form-select-sm fw-bold text-dark">
             <option value="semua">Semua Layanan (Prabayar & Pascabayar)</option>
             <option value="pasca">Hanya Pascabayar (Tarif tanpa akhiran 'T')</option>
@@ -389,17 +400,17 @@ END $ inject $;</pre>
 
         <div class="row g-2 mb-3">
           <div class="col-6">
-            <label class="form-label fw-bold mb-1">2. Filter Tarif (Opsional):</label>
+            <label class="form-label fw-bold mb-1">3. Filter Tarif (Opsional):</label>
             <input type="text" id="dlTarif" class="form-control form-control-sm text-uppercase" placeholder="Cth: R1, B1, R1T">
           </div>
           <div class="col-6">
-            <label class="form-label fw-bold mb-1">3. Filter Daya (Opsional):</label>
+            <label class="form-label fw-bold mb-1">4. Filter Daya (Opsional):</label>
             <input type="number" id="dlDaya" class="form-control form-control-sm" placeholder="Cth: 450, 900">
           </div>
         </div>
 
         <div class="mb-3" id="boxStatusLunas">
-          <label class="form-label fw-bold mb-1">4. Status Lunas (Khusus Tunggakan):</label>
+          <label class="form-label fw-bold mb-1">5. Status Lunas (Khusus Tunggakan):</label>
           <select id="dlStatusLunas" class="form-select form-select-sm">
             <option value="semua">Semua Status (Lunas & Belum Lunas)</option>
             <option value="belum">Hanya BELUM LUNAS Saja</option>
@@ -4536,19 +4547,265 @@ function exportSemuaExcel(k) {
   XLSX.writeFile(wb, "Rekap_Semua_" + currentSheet + "_" + k + ".xlsx");
 }
 
-function siapkanMenuDownload() {
+function ambilNilaiKolomFleksibel(row, daftarKey) {
+  if (!row) return "";
+  for (const k of daftarKey) {
+    if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== "") {
+      return row[k];
+    }
+  }
+  return "";
+}
+
+function buatNamaSheetAman(namaAsli, usedNames) {
+  let clean = String(namaAsli || "Data")
+    .replace(/[\\\/\?\*\[\]:]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) clean = "Data";
+  let base = clean.substring(0, 31);
+  let kandidat = base;
+  let counter = 2;
+  while (usedNames.has(kandidat.toUpperCase())) {
+    const suffix = "_" + counter++;
+    kandidat = base.substring(0, 31 - suffix.length) + suffix;
+  }
+  usedNames.add(kandidat.toUpperCase());
+  return kandidat;
+}
+
+async function siapkanMenuDownload() {
+  const selPetugas = document.getElementById("dlPetugas");
+  if (selPetugas) {
+    if (daftarMasterPetugas.length === 0) {
+      try {
+        const { data } = await db.from('master_petugas').select('*').order('kode');
+        if (data) daftarMasterPetugas = data.filter(p => p.kode !== 'BARU');
+      } catch (e) {}
+    }
+
+    let optHtml = '<option value="semua">👥 Semua Petugas (Gabung 1 Sheet)</option>';
+    optHtml += '<option value="pisah_sheet">📑 Semua Petugas (Pisah Sheet Per Petugas dalam 1 File)</option>';
+    optHtml += '<optgroup label="--- Pilih 1 Petugas Spesifik ---">';
+
+    const sudahAda = new Set();
+    daftarMasterPetugas.forEach(p => {
+      const k = String(p.kode || "").trim();
+      if (!k || sudahAda.has(k.toLowerCase())) return;
+      sudahAda.add(k.toLowerCase());
+      optHtml += '<option value="' + k + '">' + k.toUpperCase() + ' - ' + (p.nama_petugas || k) + '</option>';
+    });
+
+    if (!sudahAda.has("pln")) {
+      optHtml += '<option value="PLN">PLN - PLN (Daya &gt; 33.000 VA)</option>';
+    }
+    optHtml += '</optgroup>';
+    selPetugas.innerHTML = optHtml;
+
+    if (currentPetugas && currentPetugas !== "Semua") {
+      selPetugas.value = currentPetugas;
+    } else {
+      selPetugas.value = "semua";
+    }
+  }
   toggleFilterDownload();
 }
 
 function toggleFilterDownload() {
   const sumber = document.getElementById("dlSumberData").value;
   const boxStatus = document.getElementById("boxStatusLunas");
+  const infoMaster = document.getElementById("infoDlPetugasMaster");
   
   if (sumber === "master") {
     boxStatus.classList.add("d-none"); 
+    if (infoMaster) infoMaster.classList.remove("d-none");
   } else {
     boxStatus.classList.remove("d-none");
+    if (infoMaster) infoMaster.classList.add("d-none");
   }
+}
+
+function rankKodePetugas(kode) {
+  const k = String(kode || "").trim().toUpperCase();
+  if (!k || k === "TANPA-KODE" || k === "LAINNYA") return { grp: 9, num: 9999, raw: k };
+  if (k === "BARU") return { grp: 8, num: 9998, raw: k };
+  if (k === "PLN") return { grp: 7, num: 9997, raw: k };
+  const m = k.match(/^C(\d+)$/);
+  if (m) return { grp: 1, num: parseInt(m[1], 10), raw: k };
+  return { grp: 2, num: 0, raw: k };
+}
+
+function bandingkanKodePetugas(a, b) {
+  const rA = rankKodePetugas(a);
+  const rB = rankKodePetugas(b);
+  if (rA.grp !== rB.grp) return rA.grp - rB.grp;
+  if (rA.num !== rB.num) return rA.num - rB.num;
+  return rA.raw.localeCompare(rB.raw, undefined, { numeric: true });
+}
+
+function urutkanDataDownload(rows) {
+  return rows.sort((a, b) => {
+    const kdA = String(ambilNilaiKolomFleksibel(a, ['KODE_PETUGAS', 'kode', 'KODE']) || '').trim();
+    const kdB = String(ambilNilaiKolomFleksibel(b, ['KODE_PETUGAS', 'kode', 'KODE']) || '').trim();
+    const cmpPetugas = bandingkanKodePetugas(kdA, kdB);
+    if (cmpPetugas !== 0) return cmpPetugas;
+
+    const kokedA = String(ambilNilaiKolomFleksibel(a, ['koked', 'KOKED', 'kddk', 'KDDK']) || '').trim().toUpperCase();
+    const kokedB = String(ambilNilaiKolomFleksibel(b, ['koked', 'KOKED', 'kddk', 'KDDK']) || '').trim().toUpperCase();
+    if (kokedA !== kokedB) return kokedA.localeCompare(kokedB, undefined, { numeric: true });
+
+    const idA = String(ambilNilaiKolomFleksibel(a, ['idpel', 'IDPEL']) || '').trim();
+    const idB = String(ambilNilaiKolomFleksibel(b, ['idpel', 'IDPEL']) || '').trim();
+    return idA.localeCompare(idB, undefined, { numeric: true });
+  });
+}
+
+async function bangunPetaPetugasDariTunggakan(targetKode, btnDownload) {
+  // Pemetaan murni berdasarkan rute KOKED/KDDK (verifikasi mayoritas 6 & 7 karakter) + Daya > 33.000 VA (PLN)
+  // Tanpa menarik IDPEL nyasar dari rute petugas lain
+  const namaByKode = {};
+  daftarMasterPetugas.forEach(p => {
+    if (p.kode) namaByKode[String(p.kode).toLowerCase()] = p.nama_petugas || p.kode;
+  });
+  namaByKode["pln"] = "PLN";
+
+  if (targetKode && targetKode !== "semua" && targetKode !== "pisah_sheet") {
+    if (targetKode.toUpperCase() === "PLN") {
+      return { mode: "single", targetKode: "PLN", validP6: new Set(), validP7: new Set(), namaByKode };
+    }
+
+    btnDownload.innerText = "⏳ Memverifikasi rute petugas " + targetKode.toUpperCase() + "...";
+    let rowsPetugas = [];
+    let from = 0;
+    const step = 1000;
+    while (true) {
+      const { data, error } = await db
+        .from('data_tunggakan')
+        .select('koked,kode')
+        .ilike('kode', targetKode)
+        .order('idpel', { ascending: true })
+        .range(from, from + step - 1);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      rowsPetugas = rowsPetugas.concat(data);
+      if (data.length < step) break;
+      from += step;
+    }
+
+    const p6Count = {};
+    const p7Count = {};
+    rowsPetugas.forEach(r => {
+      const kk = String(r.koked || "").trim().toUpperCase();
+      if (kk.length >= 6) {
+        const p6 = kk.substring(0, 6);
+        p6Count[p6] = (p6Count[p6] || 0) + 1;
+      }
+      if (kk.length >= 7) {
+        const p7 = kk.substring(0, 7);
+        p7Count[p7] = (p7Count[p7] || 0) + 1;
+      }
+    });
+
+    const validP6 = new Set();
+    const validP7 = new Set();
+
+    // Verifikasi setiap kandidat rute 6 karakter: hanya diterima jika petugas ini pemilik mayoritas (>=50%)
+    const kandidatP6 = Object.keys(p6Count).filter(p6 => p6Count[p6] >= 3 || rowsPetugas.length < 10);
+    for (const p6 of kandidatP6) {
+      const { count: totalP6 } = await db
+        .from('data_tunggakan')
+        .select('idpel', { count: 'exact', head: true })
+        .ilike('koked', p6 + '%')
+        .not('kode', 'is', null)
+        .neq('kode', 'PLN')
+        .neq('kode', 'BARU');
+
+      if (totalP6 && totalP6 > 0 && (p6Count[p6] / totalP6) >= 0.5) {
+        validP6.add(p6);
+      } else {
+        // Jika 6 karakter dibagi dengan petugas lain per hari baca (karakter ke-7), cek verifikasi per 7 karakter
+        const kandidatP7 = Object.keys(p7Count).filter(p7 => p7.startsWith(p6) && p7Count[p7] >= 3);
+        for (const p7 of kandidatP7) {
+          const { count: totalP7 } = await db
+            .from('data_tunggakan')
+            .select('idpel', { count: 'exact', head: true })
+            .ilike('koked', p7 + '%')
+            .not('kode', 'is', null)
+            .neq('kode', 'PLN')
+            .neq('kode', 'BARU');
+          if (totalP7 && totalP7 > 0 && (p7Count[p7] / totalP7) >= 0.5) {
+            validP7.add(p7);
+          }
+        }
+      }
+    }
+
+    return { mode: "single", targetKode, validP6, validP7, namaByKode };
+  }
+
+  // Untuk mode "semua" & "pisah_sheet" pada dataplg3: bangun peta mayoritas 7-karakter & 6-karakter KOKED -> kode petugas
+  btnDownload.innerText = "⏳ Memetakan rute seluruh petugas...";
+  const p6Vote = {};
+  const p7Vote = {};
+  const step = 1000;
+  const { count } = await db.from('data_tunggakan').select('idpel', { count: 'exact', head: true }).not('kode', 'is', null);
+  const totalScan = count || 0;
+  const daftarFrom = [];
+  for (let f = 0; f < totalScan; f += step) daftarFrom.push(f);
+
+  for (let i = 0; i < daftarFrom.length; i += 4) {
+    const grup = daftarFrom.slice(i, i + 4);
+    btnDownload.innerText = "⏳ Memetakan rute petugas... (" + Math.min((i + 4) * step, totalScan).toLocaleString("id-ID") + "/" + totalScan.toLocaleString("id-ID") + ")";
+    const hasil = await Promise.all(grup.map(f =>
+      db.from('data_tunggakan')
+        .select('koked,kode')
+        .not('kode', 'is', null)
+        .order('idpel', { ascending: true })
+        .range(f, f + step - 1)
+    ));
+    hasil.forEach(res => {
+      if (res.data) {
+        res.data.forEach(r => {
+          const kd = String(r.kode || "").trim();
+          if (!kd || kd.toUpperCase() === "PLN" || kd.toUpperCase() === "BARU") return;
+          const kk = String(r.koked || "").trim().toUpperCase();
+          if (kk.length >= 6) {
+            const p6 = kk.substring(0, 6);
+            if (!p6Vote[p6]) p6Vote[p6] = {};
+            p6Vote[p6][kd] = (p6Vote[p6][kd] || 0) + 1;
+          }
+          if (kk.length >= 7) {
+            const p7 = kk.substring(0, 7);
+            if (!p7Vote[p7]) p7Vote[p7] = {};
+            p7Vote[p7][kd] = (p7Vote[p7][kd] || 0) + 1;
+          }
+        });
+      }
+    });
+  }
+
+  const p6ToKode = {};
+  Object.keys(p6Vote).forEach(p6 => {
+    let bestKode = "", bestCnt = -1;
+    Object.entries(p6Vote[p6]).forEach(([kd, cnt]) => {
+      if (cnt > bestCnt) { bestCnt = cnt; bestKode = kd; }
+    });
+    if (bestKode) p6ToKode[p6] = bestKode;
+  });
+
+  const p7ToKode = {};
+  Object.keys(p7Vote).forEach(p7 => {
+    let bestKode = "", bestCnt = -1, totalV = 0;
+    Object.entries(p7Vote[p7]).forEach(([kd, cnt]) => {
+      totalV += cnt;
+      if (cnt > bestCnt) { bestCnt = cnt; bestKode = kd; }
+    });
+    if (bestKode && bestCnt >= 3 && (bestCnt / totalV) >= 0.5) {
+      p7ToKode[p7] = bestKode;
+    }
+  });
+
+  return { mode: "all", p6ToKode, p7ToKode, namaByKode };
 }
 
 async function eksekusiDownloadKhusus() {
@@ -4558,106 +4815,281 @@ async function eksekusiDownloadKhusus() {
   }
   
   const sumber = document.getElementById("dlSumberData").value;
+  const fPetugas = document.getElementById("dlPetugas") ? document.getElementById("dlPetugas").value : "semua";
   const jenisLayanan = document.getElementById("dlJenisLayanan").value;
   const fTarif = document.getElementById("dlTarif").value.trim().toUpperCase();
   const fDaya = document.getElementById("dlDaya").value.trim();
   const fStatus = document.getElementById("dlStatusLunas").value;
   const btnDownload = document.getElementById("btnAksiDownload");
+  const teksBtnAsli = "📥 Download Excel Data Filter";
   
   let dataToProcess = [];
+  let petaMasterPetugas = null;
 
-  if (sumber === "master" || sumber === "tunggakan_server") {
-    btnDownload.innerText = "⏳ Sedang Menarik Data dari Server...";
-    btnDownload.disabled = true;
-    
-    try {
-      let fetchedData = [];
-      let from = 0;
-      const step = 2500;
-      const tableName = sumber === "master" ? 'dataplg3' : 'data_tunggakan';
-      
-      while (true) {
-        btnDownload.innerText = "⏳ Menarik Data... (" + fetchedData.length.toLocaleString("id-ID") + ")";
-        let query = db.from(tableName).select('*').range(from, from + step - 1);
-        
-        if (sumber === "tunggakan_server") {
-            if (currentSheet === 'lembar1') query = query.eq('lembar', 1);
-            else if (currentSheet === 'lembar2') query = query.eq('lembar', 2);
-            else if (currentSheet === 'lembar3') query = query.gte('lembar', 3);
-            else if (currentSheet === 'invoice') query = query.eq('is_invoice', true);
+  btnDownload.disabled = true;
+
+  try {
+    if (sumber === "tunggakan_server") {
+      btnDownload.innerText = "⏳ Menghitung data dari server...";
+      const pasangFilterServer = (q) => {
+        if (currentSheet === 'lembar1') q = q.eq('lembar', 1);
+        else if (currentSheet === 'lembar2') q = q.eq('lembar', 2);
+        else if (currentSheet === 'lembar3') q = q.gte('lembar', 3);
+        else if (currentSheet === 'invoice') q = q.eq('is_invoice', true);
+
+        if (fPetugas !== "semua" && fPetugas !== "pisah_sheet") {
+          q = q.ilike('kode', fPetugas);
         }
-        
-        const { data, error } = await query;
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        fetchedData = fetchedData.concat(data);
-        if (data.length < step) break;
-        from += step;
+        return q;
+      };
+
+      const { count, error: cntErr } = await pasangFilterServer(
+        db.from('data_tunggakan').select('idpel', { count: 'exact', head: true })
+      );
+      if (cntErr) throw cntErr;
+
+      const totalRows = count || 0;
+      const step = 1000;
+      const daftarFrom = [];
+      for (let f = 0; f < totalRows; f += step) daftarFrom.push(f);
+
+      let fetchedData = [];
+      for (let i = 0; i < daftarFrom.length; i += 4) {
+        const grup = daftarFrom.slice(i, i + 4);
+        btnDownload.innerText = "⏳ Menarik Data... (" + fetchedData.length.toLocaleString("id-ID") + " / " + totalRows.toLocaleString("id-ID") + ")";
+        const hasil = await Promise.all(grup.map(f =>
+          pasangFilterServer(
+            db.from('data_tunggakan')
+              .select('*')
+              .order('idpel', { ascending: true })
+              .range(f, f + step - 1)
+          )
+        ));
+        hasil.forEach(res => {
+          if (res.error) throw res.error;
+          if (res.data) fetchedData = fetchedData.concat(res.data);
+        });
       }
       dataToProcess = fetchedData;
-    } catch (err) {
-      alert("Gagal menarik data: " + err.message);
-      btnDownload.innerText = "📥 Download Excel Data Filter";
-      btnDownload.disabled = false;
+
+    } else if (sumber === "master") {
+      // 1. Cek nama kolom asli & tipe data di dataplg3
+      btnDownload.innerText = "⏳ Memeriksa struktur Master Pelanggan...";
+      const { data: sampleMaster, error: sampleErr } = await db.from('dataplg3').select('*').limit(1);
+      if (sampleErr) throw sampleErr;
+      if (!sampleMaster || sampleMaster.length === 0) {
+        throw new Error("Tabel dataplg3 kosong.");
+      }
+
+      const masterKeys = Object.keys(sampleMaster[0]);
+      const colIdpel = masterKeys.find(k => k.toLowerCase() === 'idpel') || 'IDPEL';
+      const colKddk  = masterKeys.find(k => k.toLowerCase() === 'kddk' || k.toLowerCase() === 'koked') || 'KDDK';
+      const colDaya  = masterKeys.find(k => k.toLowerCase() === 'daya') || 'DAYA';
+      const isDayaNumeric = (typeof sampleMaster[0][colDaya] === 'number');
+      const colKddkSafe = /\s/.test(colKddk) ? '"' + colKddk + '"' : colKddk;
+      const colIdpelSafe = /\s/.test(colIdpel) ? '"' + colIdpel + '"' : colIdpel;
+
+      // Selalu bangun peta petugas untuk Master Pelanggan agar bisa difilter & diurutkan berdasar Petugas + KDDK
+      petaMasterPetugas = await bangunPetaPetugasDariTunggakan(fPetugas, btnDownload);
+
+      // 2. Fungsi tarik dataplg3 (gunakan filter server cepat jika 1 petugas spesifik, fallback tarik penuh jika gagal)
+      const tarikMasterDenganFilter = async (pakaiFilterServer) => {
+        const pasangQ = (q) => {
+          if (!pakaiFilterServer || !petaMasterPetugas || petaMasterPetugas.mode !== "single") return q;
+          if (fPetugas.toUpperCase() === "PLN") {
+            return isDayaNumeric ? q.gt(colDaya, 33000) : q;
+          }
+          const conds = [];
+          petaMasterPetugas.validP6.forEach(p6 => {
+            conds.push(colKddkSafe + '.ilike.' + p6 + '%');
+          });
+          petaMasterPetugas.validP7.forEach(p7 => {
+            conds.push(colKddkSafe + '.ilike.' + p7 + '%');
+          });
+          if (conds.length > 0) {
+            return q.or(conds.join(','));
+          }
+          return q;
+        };
+
+        const { count, error: cntErr } = await pasangQ(
+          db.from('dataplg3').select(colIdpelSafe, { count: 'exact', head: true })
+        );
+        if (cntErr) throw cntErr;
+
+        const totalRows = count || 0;
+        const step = 1000;
+        const daftarFrom = [];
+        for (let f = 0; f < totalRows; f += step) daftarFrom.push(f);
+
+        let rows = [];
+        for (let i = 0; i < daftarFrom.length; i += 4) {
+          const grup = daftarFrom.slice(i, i + 4);
+          btnDownload.innerText = "⏳ Menarik Master Pelanggan... (" + rows.length.toLocaleString("id-ID") + " / " + totalRows.toLocaleString("id-ID") + ")";
+          const hasil = await Promise.all(grup.map(f =>
+            pasangQ(
+              db.from('dataplg3')
+                .select('*')
+                .order(colIdpel, { ascending: true })
+                .range(f, f + step - 1)
+            )
+          ));
+          hasil.forEach(res => {
+            if (res.error) throw res.error;
+            if (res.data) rows = rows.concat(res.data);
+          });
+        }
+        return rows;
+      };
+
+      if (petaMasterPetugas && petaMasterPetugas.mode === "single") {
+        if (fPetugas.toUpperCase() !== "PLN" && petaMasterPetugas.validP6.size === 0 && petaMasterPetugas.validP7.size === 0) {
+          dataToProcess = [];
+        } else {
+          try {
+            dataToProcess = await tarikMasterDenganFilter(true);
+          } catch (filterErr) {
+            console.warn("Filter server dataplg3 fallback ke tarik penuh:", filterErr);
+            dataToProcess = await tarikMasterDenganFilter(false);
+          }
+        }
+      } else {
+        dataToProcess = await tarikMasterDenganFilter(false);
+      }
+    } else {
+      dataToProcess = allData;
+    }
+
+    // 3. Terapkan semua filter (Petugas, Jenis Layanan, Tarif, Daya, Status Lunas)
+    const tentukanKodePetugasBaris = (r) => {
+      if (sumber !== "master") {
+        return String(ambilNilaiKolomFleksibel(r, ['kode', 'KODE']) || "TANPA-KODE").trim();
+      }
+      const kddk = String(ambilNilaiKolomFleksibel(r, ['kddk', 'KDDK', 'koked', 'KOKED'])).trim().toUpperCase();
+      const dayaNum = parseInt(String(ambilNilaiKolomFleksibel(r, ['daya', 'DAYA']) || '0').replace(/[^0-9]/g, ''), 10) || 0;
+      const p7 = kddk.substring(0, 7);
+      const p6 = kddk.substring(0, 6);
+
+      if (petaMasterPetugas) {
+        if (petaMasterPetugas.mode === "single") {
+          const tUpper = fPetugas.toUpperCase();
+          if (tUpper === "PLN") {
+            return (dayaNum > 33000) ? "PLN" : "";
+          }
+          if (dayaNum > 33000) return "";
+          if (petaMasterPetugas.validP6.has(p6) || petaMasterPetugas.validP7.has(p7)) {
+            return fPetugas;
+          }
+          return "";
+        } else if (petaMasterPetugas.mode === "all") {
+          if (dayaNum > 33000) return "PLN";
+          return petaMasterPetugas.p7ToKode[p7] || petaMasterPetugas.p6ToKode[p6] || "LAINNYA";
+        }
+      }
+      return "LAINNYA";
+    };
+
+    let filteredData = [];
+    for (let i = 0; i < dataToProcess.length; i++) {
+      const r = dataToProcess[i];
+      const trf = String(ambilNilaiKolomFleksibel(r, ['tarif', 'TARIF'])).toUpperCase().trim();
+      const dayaStr = String(ambilNilaiKolomFleksibel(r, ['daya', 'DAYA'])).replace(/[^0-9]/g, '').trim();
+      const isPra = trf.endsWith("T");
+
+      if (jenisLayanan === "pasca" && isPra) continue;
+      if (jenisLayanan === "pra" && !isPra) continue;
+      if (fTarif !== "" && trf !== fTarif) continue;
+      if (fDaya !== "" && dayaStr !== fDaya) continue;
+
+      if (sumber !== "master") {
+        const st = getStatusLunas(r);
+        if (fStatus === "belum" && st.isLunas) continue;
+        if (fStatus === "lunas" && !st.isLunas) continue;
+      }
+
+      const kdBaris = tentukanKodePetugasBaris(r);
+      if (fPetugas !== "semua" && fPetugas !== "pisah_sheet") {
+        if (!kdBaris || kdBaris.toLowerCase() !== fPetugas.toLowerCase()) continue;
+      }
+
+      if (sumber === "master") {
+        const nmPtg = (petaMasterPetugas && petaMasterPetugas.namaByKode[kdBaris.toLowerCase()]) || kdBaris;
+        filteredData.push({ KODE_PETUGAS: kdBaris.toUpperCase(), NAMA_PETUGAS: nmPtg, ...r });
+      } else {
+        filteredData.push(r);
+      }
+    }
+
+    if (filteredData.length === 0) {
+      alert("⚠️ Tidak ada data yang cocok dengan kriteria filter tersebut!");
       return;
     }
-  } else {
-    dataToProcess = allData;
-  }
-  
-  let filteredData = dataToProcess.filter(r => {
-    let trf = String(r.tarif || "").toUpperCase().trim();
-    let isPra = trf.endsWith("T");
-    
-    if (jenisLayanan === "pasca" && isPra) return false;
-    if (jenisLayanan === "pra" && !isPra) return false;
-    if (fTarif !== "" && trf !== fTarif) return false;
-    if (fDaya !== "" && String(r.daya) !== fDaya) return false;
-    
-    if (sumber !== "master") {
-      let st = getStatusLunas(r);
-      if (fStatus === "belum" && st.isLunas) return false;
-      if (fStatus === "lunas" && !st.isLunas) return false;
+
+    // 4. Urutkan seluruh data berdasarkan PETUGAS lalu KDDK/KOKED (dan IDPEL)
+    btnDownload.innerText = "⏳ Mengurutkan & Menyusun Excel (" + filteredData.length.toLocaleString("id-ID") + " baris)...";
+    await new Promise(r => setTimeout(r, 40));
+    urutkanDataDownload(filteredData);
+
+    const wb = XLSX.utils.book_new();
+    const usedSheetNames = new Set();
+
+    if (sumber === "rekap_berwarna") {
+      const skrg = new Date();
+      const jmlHari = modeArsipAktif ? (infoArsipAktif.jmlHari || 31) : new Date(skrg.getFullYear(), skrg.getMonth() + 1, 0).getDate();
+      const hasilRekap = susunRekapUntukBackup(filteredData, currentSheet, jmlHari);
+      XLSX.utils.book_append_sheet(wb, hasilRekap.wsStyled, buatNamaSheetAman("Rekap_" + currentSheet, usedSheetNames));
     }
-    
-    return true;
-  });
-  
-  if (filteredData.length === 0) {
-    alert("⚠️ Tidak ada data yang cocok dengan kriteria filter tersebut!");
-    btnDownload.innerText = "📥 Download Excel Data Filter";
+
+    if (fPetugas === "pisah_sheet") {
+      // Kelompokkan per petugas (sudah terurut rapi per petugas & KDDK/KOKED)
+      const grupPetugas = {};
+      filteredData.forEach(r => {
+        const kd = String(ambilNilaiKolomFleksibel(r, ['kode', 'KODE', 'KODE_PETUGAS']) || "LAINNYA").trim();
+        const nm = String(ambilNilaiKolomFleksibel(r, ['nama_petugas', 'NAMA_PETUGAS']) || "").trim();
+        const key = kd.toUpperCase();
+        if (!grupPetugas[key]) {
+          grupPetugas[key] = { kode: kd, nama: nm, rows: [] };
+        }
+        grupPetugas[key].rows.push(r);
+      });
+
+      const sortedKeys = Object.keys(grupPetugas).sort(bandingkanKodePetugas);
+      sortedKeys.forEach(k => {
+        const g = grupPetugas[k];
+        urutkanDataDownload(g.rows);
+        const labelSheet = g.nama && g.nama.toUpperCase() !== g.kode.toUpperCase()
+          ? g.kode.toUpperCase() + "_" + g.nama
+          : g.kode.toUpperCase();
+        const wsPtg = XLSX.utils.json_to_sheet(g.rows);
+        XLSX.utils.book_append_sheet(wb, wsPtg, buatNamaSheetAman(labelSheet, usedSheetNames));
+      });
+    } else {
+      const sheetName = sumber === "rekap_berwarna" ? "Rincian_Pelanggan" : (fPetugas !== "semua" ? fPetugas.toUpperCase() : "Data");
+      const ws = XLSX.utils.json_to_sheet(filteredData);
+      XLSX.utils.book_append_sheet(wb, ws, buatNamaSheetAman(sheetName, usedSheetNames));
+    }
+
+    let namaFile = sumber === "master" ? "Master_Pelanggan" : (sumber === "rekap_berwarna" ? "Rekap_Berwarna_" + currentSheet : "Data_" + currentSheet);
+    if (sumber === "tunggakan_server") namaFile += "_FULL_SERVER";
+    if (fPetugas === "pisah_sheet") namaFile += "_PerPetugas";
+    else if (fPetugas !== "semua") namaFile += "_" + fPetugas.toUpperCase();
+    if (jenisLayanan === "pra") namaFile += "_Prabayar";
+    if (jenisLayanan === "pasca") namaFile += "_Pascabayar";
+    if (fTarif) namaFile += "_Tarif-" + fTarif;
+    if (fDaya) namaFile += "_Daya-" + fDaya;
+    if (sumber !== "master" && fStatus !== "semua") namaFile += "_" + fStatus.toUpperCase();
+
+    XLSX.writeFile(wb, namaFile + ".xlsx");
+
+    const modalEl = document.getElementById('downloadKhususModal');
+    const modalInstance = bootstrap.Modal.getInstance(modalEl);
+    if (modalInstance) modalInstance.hide();
+  } catch (err) {
+    alert("❌ Gagal menarik/download data: " + err.message);
+  } finally {
+    btnDownload.innerText = teksBtnAsli;
     btnDownload.disabled = false;
-    return;
   }
-  
-  const wb = XLSX.utils.book_new();
-  if (sumber === "rekap_berwarna") {
-    const skrg = new Date();
-    const jmlHari = modeArsipAktif ? (infoArsipAktif.jmlHari || 31) : new Date(skrg.getFullYear(), skrg.getMonth() + 1, 0).getDate();
-    const hasilRekap = susunRekapUntukBackup(filteredData, currentSheet, jmlHari);
-    XLSX.utils.book_append_sheet(wb, hasilRekap.wsStyled, "Rekap_" + currentSheet);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filteredData), "Rincian_Pelanggan");
-  } else {
-    const ws = XLSX.utils.json_to_sheet(filteredData);
-    XLSX.utils.book_append_sheet(wb, ws, "Data");
-  }
-  
-  let namaFile = sumber === "master" ? "Master_Pelanggan" : (sumber === "rekap_berwarna" ? "Rekap_Berwarna_" + currentSheet : "Data_" + currentSheet);
-  if (sumber === "tunggakan_server") namaFile += "_FULL_SERVER";
-  if (jenisLayanan === "pra") namaFile += "_Prabayar";
-  if (jenisLayanan === "pasca") namaFile += "_Pascabayar";
-  if (fTarif) namaFile += "_Tarif-" + fTarif;
-  if (fDaya) namaFile += "_Daya-" + fDaya;
-  if (sumber !== "master" && fStatus !== "semua") namaFile += "_" + fStatus.toUpperCase();
-  
-  XLSX.writeFile(wb, namaFile + ".xlsx");
-  
-  btnDownload.innerText = "📥 Download Excel Data Filter";
-  btnDownload.disabled = false;
-  
-  const modalEl = document.getElementById('downloadKhususModal');
-  const modalInstance = bootstrap.Modal.getInstance(modalEl);
-  if (modalInstance) modalInstance.hide();
 }
 
 function detailLunas(t) { currentTitle = "Lunas_" + t; currentDetail = allData.filter(r => r.kode === currentPetugas && getStatusLunas(r).isLunas && getStatusLunas(r).tgl === t); pushView(()=>openPetugas(currentPetugas)); renderDetail(); }
@@ -5408,7 +5840,4 @@ document.addEventListener('click', function(e) {
 
 </body>
 </html>
-
-
-
 
