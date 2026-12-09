@@ -6276,7 +6276,7 @@ function renderBarisEditPetugas() {
 
   let html = "";
   filtered.forEach(p => {
-    const kSafe = String(p.kode || "").replace(/'/g, "\'");
+    const kSafe = String(p.kode || "").replace(/'/g, "\\'");
     const nmVal = String(p.nama_petugas || "").replace(/"/g, "&quot;");
     const koVal = String(p.koordinator || "").replace(/"/g, "&quot;");
     html +=
@@ -6285,7 +6285,7 @@ function renderBarisEditPetugas() {
         '<td><input type="text" class="form-control form-control-sm py-0 inp-edit-nama-ptg" id="editNama-' + p.kode + '" value="' + nmVal + '" data-orig="' + nmVal + '"></td>' +
         '<td><input type="text" class="form-control form-control-sm py-0 inp-edit-koord-ptg" id="editKoord-' + p.kode + '" value="' + koVal + '" data-orig="' + koVal + '"></td>' +
         '<td class="text-center">' +
-          '<button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-bold" style="font-size:0.70rem;" onclick="simpanEditSatuPetugas('' + kSafe + '')">💾 Simpan</button>' +
+          '<button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-bold" style="font-size:0.70rem;" onclick="simpanEditSatuPetugas(\'' + kSafe + '\')">💾 Simpan</button>' +
         '</td>' +
       '</tr>';
   });
@@ -6508,12 +6508,12 @@ function renderTabelMappingIdpel() {
   filtered.slice(0, maxTampil).forEach(r => {
     const kd = String(r.kode || "").trim();
     const nm = namaMap[kd.toLowerCase()] || kd;
-    const idSafe = String(r.idpel || "").replace(/'/g, "\'");
+    const idSafe = String(r.idpel || "").replace(/'/g, "\\'");
     html +=
       '<tr>' +
         '<td class="fw-bold text-center">' + r.idpel + '</td>' +
         '<td><span class="badge bg-primary me-1">' + kd.toUpperCase() + '</span> ' + nm + '</td>' +
-        '<td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="hapusSatuMappingIdpel('' + idSafe + '')" title="Hapus pemetaan IDPEL ini">🗑️</button></td>' +
+        '<td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="hapusSatuMappingIdpel(\'' + idSafe + '\')" title="Hapus pemetaan IDPEL ini">🗑️</button></td>' +
       '</tr>';
   });
   if (filtered.length > maxTampil) {
@@ -6829,5 +6829,3 @@ document.addEventListener('click', function(e) {
 
 </body>
 </html>
-
-
