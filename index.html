@@ -598,6 +598,7 @@ END $ inject $;</pre>
           <li class="nav-item" id="navTabInputAwal"><button class="nav-link text-danger" data-bs-toggle="pill" data-bs-target="#pane-input">3. Input Saldo Awal</button></li>
           <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#pane-invoice">4. Atur & Cetak Invoice</button></li>
           <li class="nav-item" id="navTabMaster"><button class="nav-link text-danger" data-bs-toggle="pill" data-bs-target="#pane-master">5. Update Master plg3</button></li>
+          <li class="nav-item" id="navTabPetugas"><button class="nav-link text-success" data-bs-toggle="pill" data-bs-target="#pane-petugas" onclick="muatTabKelolaPetugasDanIdpel()">6. Petugas &amp; IDPEL Khusus</button></li>
         </ul>
 
         <div class="tab-content">
@@ -750,6 +751,340 @@ END $ inject $;</pre>
               <textarea id="textCopasPb" class="form-control form-control-sm mb-2" rows="3" placeholder="Copy baris/kolom dari Excel lalu Paste di sini..."></textarea>
               <button class="btn btn-success btn-sm fw-bold w-100" onclick="prosesUpdateMasterPb()">✨ Simpan & Sinkronkan ke dataplg3 & data_tunggakan</button>
             </div>
+          </div>
+
+          <!-- TAB 6: EDIT NAMA PETUGAS & INPUT/UPLOAD IDPEL KHUSUS (< 33.000 VA) -->
+          <div class="tab-pane fade" id="pane-petugas">
+
+            <!-- BAGIAN A: EDIT NAMA PETUGAS & KOORDINATOR -->
+            <div class="card border-primary shadow-sm mb-3">
+              <div class="card-header bg-primary text-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
+                <span class="fw-bold small">A. Edit Nama Petugas &amp; Koordinator (Otomatis Sinkron ke Rekap)</span>
+                <div class="d-flex gap-1">
+                  <button type="button" class="btn btn-light btn-sm fw-bold py-0 px-2 text-primary" onclick="muatTabelEditPetugas()">🔄 Muat Ulang</button>
+                  <button type="button" class="btn btn-warning btn-sm fw-bold py-0 px-2 text-dark" onclick="simpanSemuaEditPetugas()">💾 Simpan Semua Perubahan</button>
+                </div>
+              </div>
+              <div class="card-body p-2 bg-light small">
+                <div class="row g-2 mb-2 align-items-center">
+                  <div class="col-md-7">
+                    <input type="text" id="cariEditPetugas" class="form-control form-control-sm" placeholder="🔍 Cari kode / nama petugas / koordinator..." oninput="filterTabelEditPetugas()">
+                  </div>
+                  <div class="col-md-5 text-end">
+                    <button type="button" class="btn btn-outline-primary btn-sm fw-bold w-100" onclick="toggleFormTambahPetugas()">➕ Tambah Kode Petugas Baru</button>
+                  </div>
+                </div>
+
+                <!-- Form Tambah Petugas Baru (Opsional) -->
+                <div id="boxFormTambahPetugas" class="p-2 mb-2 border border-primary rounded bg-white d-none">
+                  <div class="fw-bold text-primary mb-1">Tambah Petugas Baru ke <code>master_petugas</code>:</div>
+                  <div class="row g-1">
+                    <div class="col-3">
+                      <input type="text" id="inputKodePetugasBaru" class="form-control form-control-sm" placeholder="Kode (cth: c37)">
+                    </div>
+                    <div class="col-4">
+                      <input type="text" id="inputNamaPetugasBaru" class="form-control form-control-sm text-uppercase" placeholder="Nama Petugas">
+                    </div>
+                    <div class="col-3">
+                      <input type="text" id="inputKoordPetugasBaru" class="form-control form-control-sm text-uppercase" placeholder="Koordinator">
+                    </div>
+                    <div class="col-2">
+                      <button type="button" class="btn btn-primary btn-sm fw-bold w-100" onclick="simpanPetugasBaru()">➕ Simpan</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="table-responsive border rounded bg-white" style="max-height: 220px; overflow-y: auto;">
+                  <table class="table table-sm table-bordered table-hover align-middle mb-0" style="font-size:0.75rem;">
+                    <thead class="table-light text-center" style="position: sticky; top: 0; z-index: 1;">
+                      <tr>
+                        <th style="width:70px;">Kode</th>
+                        <th>Nama Petugas</th>
+                        <th>Koordinator</th>
+                        <th style="width:75px;">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbodyEditNamaPetugas">
+                      <tr><td colspan="4" class="text-center text-muted py-2">Memuat daftar petugas...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- BAGIAN B: INPUT / UPLOAD IDPEL KHUSUS DAYA <= 33.000 VA -->
+            <div class="card border-success shadow-sm">
+              <div class="card-header bg-success text-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
+                <span class="fw-bold small">B. Input / Upload IDPEL Khusus ke Petugas (Daya &le; 33.000 VA di Luar Koked)</span>
+                <button type="button" class="btn btn-light btn-sm fw-bold py-0 px-2 text-success" onclick="downloadTemplateMappingIdpel()">📄 Download Template Excel</button>
+              </div>
+              <div class="card-body p-2 bg-light small">
+
+                <!-- PERINGATAN OTOMATIS JIKA TABEL mapping_idpel_petugas BELUM ADA DI SUPABASE -->
+                <div id="boxInfoSqlMappingIdpel" class="alert alert-warning border-warning shadow-sm d-none mb-2 p-2">
+                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                    <strong class="text-dark">⚠️ Tabel <code>mapping_idpel_petugas</code> Belum Dibuat di Supabase!</strong>
+                    <button type="button" class="btn btn-dark btn-sm fw-bold py-0 px-2" onclick="copyScriptSqlMappingIdpel()">📋 Copy Script SQL</button>
+                  </div>
+                  <div class="text-dark mb-1" style="font-size:0.74rem;">
+                    Agar pemetaan IDPEL khusus ini tersimpan permanen dan otomatis dipakai setiap upload bulan baru, jalankan script SQL berikut <b>1 kali saja</b> di <b>SQL Editor</b> Supabase:
+                  </div>
+                  <pre id="teksScriptSqlMappingIdpel" class="bg-dark text-light p-2 rounded mb-0" style="font-size:0.68rem; max-height:130px; overflow:auto;">-- 1. Buat Tabel Pemetaan IDPEL Khusus ke Petugas (Daya <= 33.000 VA)
+CREATE TABLE IF NOT EXISTS public.mapping_idpel_petugas (
+  idpel TEXT PRIMARY KEY,
+  kode TEXT NOT NULL,
+  keterangan TEXT DEFAULT '',
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+ALTER TABLE public.mapping_idpel_petugas ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Akses Penuh Mapping IDPEL Petugas" ON public.mapping_idpel_petugas;
+CREATE POLICY "Akses Penuh Mapping IDPEL Petugas" ON public.mapping_idpel_petugas FOR ALL USING (true) WITH CHECK (true);
+GRANT ALL ON TABLE public.mapping_idpel_petugas TO anon, authenticated, service_role;
+
+-- 2. Perbarui upload_tagihan_cepat agar otomatis membaca mapping_idpel_petugas untuk daya <= 33.000 VA
+CREATE OR REPLACE FUNCTION public.upload_tagihan_cepat(p_data jsonb)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+AS $function$
+DECLARE
+  rec jsonb;
+  v_plg jsonb;
+  total_masuk int := 0;
+  v_idpel text;
+  v_koked text;
+  v_nama text;
+  v_tarif text;
+  v_daya int;
+  v_alamat text;
+  v_lembar int;
+  v_rptag numeric;
+  v_rpbk numeric;
+  v_jumlah numeric;
+  v_gardu text;
+  v_no_kwh text;
+  v_kode text;
+  v_nama_petugas text;
+  v_koordinator text;
+  v_tambah_l1 boolean;
+  v_tgl_berangkat int;
+  v_batas_l1 int;
+  v_asal_mi text;
+  v_tgl_lalu text;
+  v_hari_lalu int;
+  v_is_invoice boolean;
+BEGIN
+  FOR rec IN SELECT * FROM jsonb_array_elements(p_data)
+  LOOP
+    v_idpel := trim(COALESCE(rec->>'idpel', rec->>'IDPEL', ''));
+    IF length(v_idpel) < 8 THEN
+      CONTINUE;
+    END IF;
+
+    v_koked := trim(COALESCE(rec->>'koked', rec->>'KDDK', ''));
+    v_nama  := trim(COALESCE(rec->>'nama', rec->>'NAMA', ''));
+    v_tarif := trim(COALESCE(rec->>'tarif', rec->>'TARIF', ''));
+    v_daya  := COALESCE(NULLIF(regexp_replace(COALESCE(rec->>'daya', rec->>'DAYA', '0'), '[^0-9]', '', 'g'), '')::int, 0);
+    v_alamat:= trim(COALESCE(rec->>'alamat', rec->>'ALAMAT', ''));
+    v_lembar:= COALESCE(NULLIF(regexp_replace(COALESCE(rec->>'lembar', rec->>'LEMBAR', '1'), '[^0-9]', '', 'g'), '')::int, 1);
+    IF v_lembar < 1 THEN v_lembar := 1; END IF;
+
+    v_rptag := COALESCE(NULLIF(regexp_replace(COALESCE(rec->>'rptag', rec->>'RPTAG', '0'), '[^0-9.-]', '', 'g'), '')::numeric, 0);
+    v_rpbk  := COALESCE(NULLIF(regexp_replace(COALESCE(rec->>'rpbk', rec->>'RPBK', '0'), '[^0-9.-]', '', 'g'), '')::numeric, 0);
+    v_jumlah:= v_rptag + v_rpbk;
+
+    v_gardu := trim(COALESCE(rec->>'gardu', rec->>'GARDU', rec->>'NOMOR GARDU', ''));
+    v_no_kwh:= trim(COALESCE(rec->>'no_kwh', rec->>'NOMORKWH', ''));
+
+    UPDATE public.data_tunggakan
+    SET
+      lembar = v_lembar,
+      rptag  = v_rptag,
+      rpbk   = v_rpbk,
+      jumlah = v_jumlah,
+      koked  = CASE WHEN v_koked != '' AND v_koked NOT LIKE '%*%' THEN v_koked ELSE data_tunggakan.koked END,
+      nama   = CASE WHEN v_nama != '' AND v_nama NOT LIKE '%*%' THEN v_nama ELSE data_tunggakan.nama END,
+      alamat = CASE WHEN v_alamat != '' AND v_alamat NOT LIKE '%*%' THEN v_alamat ELSE data_tunggakan.alamat END,
+      tarif  = CASE WHEN v_tarif != '' THEN v_tarif ELSE data_tunggakan.tarif END,
+      daya   = CASE WHEN v_daya > 0 THEN v_daya ELSE data_tunggakan.daya END,
+      gardu  = CASE WHEN v_gardu != '' AND v_gardu NOT LIKE '%*%' THEN v_gardu ELSE data_tunggakan.gardu END,
+      no_kwh = CASE WHEN v_no_kwh != '' AND v_no_kwh NOT LIKE '%*%' THEN v_no_kwh ELSE data_tunggakan.no_kwh END,
+      is_invoice = CASE WHEN v_lembar >= 2 THEN true ELSE data_tunggakan.is_invoice END,
+      updated_at = now()
+    WHERE idpel = v_idpel;
+
+    IF NOT FOUND THEN
+      v_plg := '{}'::jsonb;
+      BEGIN
+        SELECT to_jsonb(d) INTO v_plg FROM public.dataplg3 d WHERE d.idpel = v_idpel LIMIT 1;
+      EXCEPTION WHEN OTHERS THEN
+        v_plg := '{}'::jsonb;
+      END;
+
+      IF v_koked = '' OR v_koked LIKE '%*%' THEN
+        v_koked := COALESCE(v_plg->>'koked', v_plg->>'kddk', v_plg->>'KDDK', v_koked);
+      END IF;
+      IF v_nama = '' OR v_nama LIKE '%*%' THEN
+        v_nama := COALESCE(v_plg->>'nama', v_plg->>'NAMA', v_nama);
+      END IF;
+      IF v_alamat = '' OR v_alamat LIKE '%*%' THEN
+        v_alamat := COALESCE(v_plg->>'alamat', v_plg->>'ALAMAT', v_alamat);
+      END IF;
+      IF v_tarif = '' THEN
+        v_tarif := COALESCE(v_plg->>'tarif', v_plg->>'TARIF', v_tarif);
+      END IF;
+      IF v_daya = 0 THEN
+        v_daya := COALESCE(NULLIF(regexp_replace(COALESCE(v_plg->>'daya', v_plg->>'DAYA', '0'), '[^0-9]', '', 'g'), '')::int, 0);
+      END IF;
+      IF v_gardu = '' OR v_gardu LIKE '%*%' THEN
+        v_gardu := COALESCE(v_plg->>'nama_gardu', v_plg->>'gardu', v_plg->>'nomor_gardu', v_plg->>'NAMA GARDU', v_plg->>'NOMOR GARDU', v_gardu);
+      END IF;
+      IF v_no_kwh = '' OR v_no_kwh LIKE '%*%' THEN
+        v_no_kwh := COALESCE(v_plg->>'no_kwh', v_plg->>'nomorkwh', v_plg->>'NOMORKWH', v_no_kwh);
+      END IF;
+
+      -- Cek dulu pemetaan IDPEL khusus (untuk daya <= 33.000 VA) sebelum hitung_kode_petugas()
+      v_kode := NULL;
+      IF COALESCE(v_daya, 0) <= 33000 THEN
+        SELECT mip.kode INTO v_kode
+        FROM public.mapping_idpel_petugas mip
+        WHERE mip.idpel = v_idpel
+        LIMIT 1;
+      END IF;
+
+      IF v_kode IS NULL OR trim(v_kode) = '' THEN
+        v_kode := public.hitung_kode_petugas(v_idpel, v_koked, v_daya::bigint);
+      END IF;
+
+      v_nama_petugas := NULL;
+      v_koordinator := NULL;
+      v_tambah_l1 := false;
+      v_tgl_berangkat := 15;
+      v_batas_l1 := 31;
+
+      IF v_kode IS NOT NULL AND v_kode != '' THEN
+        SELECT mp.nama_petugas, mp.koordinator,
+               COALESCE(mp.tambah_tunggakan_ke_invoice, false),
+               COALESCE(mp.tgl_berangkat_invoice, 15),
+               COALESCE(mp.batas_tgl_l1_invoice, 31)
+        INTO v_nama_petugas, v_koordinator, v_tambah_l1, v_tgl_berangkat, v_batas_l1
+        FROM public.master_petugas mp
+        WHERE lower(trim(mp.kode)) = lower(trim(v_kode))
+        LIMIT 1;
+
+        IF v_nama_petugas IS NULL AND upper(trim(v_kode)) = 'PLN' THEN
+          v_nama_petugas := 'PLN';
+          v_koordinator := 'PLN';
+        END IF;
+      END IF;
+
+      v_is_invoice := false;
+      IF v_lembar >= 2 THEN
+        v_is_invoice := true;
+      ELSE
+        v_asal_mi := NULL;
+        v_tgl_lalu := NULL;
+        SELECT mi.asal_data, mi.tgl_lunas_lalu
+        INTO v_asal_mi, v_tgl_lalu
+        FROM public.master_invoice mi
+        WHERE mi.idpel = v_idpel
+        LIMIT 1;
+
+        IF v_asal_mi IS NOT NULL THEN
+          v_hari_lalu := NULL;
+          IF v_tgl_lalu IS NOT NULL AND trim(v_tgl_lalu) != '' AND upper(trim(v_tgl_lalu)) NOT LIKE '%BELUM%' AND trim(v_tgl_lalu) != '-' THEN
+            v_hari_lalu := NULLIF(regexp_replace(split_part(trim(v_tgl_lalu), '/', 1), '[^0-9]', '', 'g'), '')::int;
+          END IF;
+
+          IF v_asal_mi = 'INVOICE_LAMA' THEN
+            IF upper(COALESCE(v_kode, '')) = 'PLN' OR v_hari_lalu IS NULL OR v_hari_lalu >= v_tgl_berangkat THEN
+              v_is_invoice := true;
+            END IF;
+          ELSIF v_asal_mi = 'NUNGGAK_L1' AND v_tambah_l1 = true THEN
+            IF v_hari_lalu IS NULL OR (v_hari_lalu >= 21 AND v_hari_lalu <= v_batas_l1) THEN
+              v_is_invoice := true;
+            END IF;
+          END IF;
+        END IF;
+      END IF;
+
+      INSERT INTO public.data_tunggakan (
+        idpel, koked, nama, tarif, daya, alamat, lembar, rptag, rpbk, jumlah,
+        gardu, no_kwh, kode, nama_petugas, koordinator, is_invoice, updated_at
+      )
+      VALUES (
+        v_idpel, v_koked, v_nama, v_tarif, v_daya, v_alamat, v_lembar, v_rptag, v_rpbk, v_jumlah,
+        v_gardu, v_no_kwh, v_kode, v_nama_petugas, v_koordinator, v_is_invoice, now()
+      );
+    END IF;
+
+    total_masuk := total_masuk + 1;
+  END LOOP;
+
+  RETURN total_masuk;
+END;
+$function$;</pre>
+                </div>
+
+                <div class="mb-2">
+                  <label class="form-label fw-bold text-success mb-1">1. Pilih Petugas Tujuan (Atau Baca Otomatis dari Kolom KODE di File/Paste):</label>
+                  <select id="selectPetugasMappingIdpel" class="form-select form-select-sm fw-bold border-success">
+                    <option value="AUTO_KOLOM">✨ Otomatis dari Kolom KODE (Untuk File / Paste 2 Kolom: IDPEL + KODE)</option>
+                  </select>
+                </div>
+
+                <div class="row g-2 mb-2">
+                  <div class="col-md-6">
+                    <label class="form-label fw-bold mb-1">2A. Upload File Excel / CSV (.xlsx / .xls / .csv):</label>
+                    <input type="file" id="fileMappingIdpelPetugas" class="form-control form-control-sm border-success" accept=".xlsx,.xls,.csv">
+                    <div class="text-muted mt-1" style="font-size:0.70rem;">*Bisa 2 kolom (<code>IDPEL</code> | <code>KODE</code>) atau 1 kolom (<code>IDPEL</code>) ikut petugas di atas.</div>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label fw-bold mb-1">2B. Atau Copy-Paste Daftar IDPEL:</label>
+                    <textarea id="textMappingIdpelPetugas" class="form-control form-control-sm border-success" rows="3" placeholder="Paste IDPEL saja (1 per baris), atau Paste 2 kolom dari Excel: IDPEL [Tab] c01"></textarea>
+                  </div>
+                </div>
+
+                <div class="form-check mb-2">
+                  <input class="form-check-input" type="checkbox" id="chkBatasDayaMapping" checked>
+                  <label class="form-check-label fw-semibold text-dark" for="chkBatasDayaMapping" style="font-size:0.76rem;">
+                    Hanya terapkan ke pelanggan dengan daya <b>&le; 33.000 VA</b> (Pelanggan daya &gt; 33.000 VA otomatis diabaikan / tetap PLN)
+                  </label>
+                </div>
+
+                <button type="button" id="btnSimpanMappingIdpel" class="btn btn-success btn-sm fw-bold w-100 py-2 shadow-sm mb-3" onclick="prosesSimpanMappingIdpelPetugas()">
+                  💾 Simpan Pemetaan IDPEL Khusus &amp; Terapkan ke Data Bulan Ini
+                </button>
+
+                <!-- DAFTAR PEMETAAN IDPEL KHUSUS TERSIMPAN -->
+                <div class="border rounded p-2 bg-white">
+                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2">
+                    <span class="fw-bold text-dark">📋 Daftar IDPEL Khusus Tersimpan (<span id="badgeJmlMappingIdpel" class="text-success">0</span>):</span>
+                    <div class="d-flex gap-1 flex-wrap">
+                      <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" style="font-size:0.72rem;" onclick="terapkanUlangSemuaMappingKeBulanIni()">🔄 Terapkan Ulang ke Bulan Ini</button>
+                      <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 fw-bold" style="font-size:0.72rem;" onclick="exportDaftarMappingIdpelExcel()">📥 Excel</button>
+                    </div>
+                  </div>
+                  <input type="text" id="cariMappingIdpel" class="form-control form-control-sm mb-2" placeholder="🔍 Cari IDPEL atau Kode Petugas di daftar tersimpan..." oninput="renderTabelMappingIdpel()">
+                  <div class="table-responsive" style="max-height: 180px; overflow-y: auto;">
+                    <table class="table table-sm table-bordered table-striped align-middle mb-0" style="font-size:0.74rem;">
+                      <thead class="table-success text-center" style="position: sticky; top: 0;">
+                        <tr>
+                          <th>IDPEL</th>
+                          <th>Petugas</th>
+                          <th style="width:65px;">Hapus</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tbodyDaftarMappingIdpel">
+                        <tr><td colspan="3" class="text-center text-muted py-2">Memuat daftar IDPEL khusus...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
           </div>
 
         </div>
@@ -4660,18 +4995,40 @@ function urutkanDataDownload(rows) {
   });
 }
 
+async function ambilSemuaMappingIdpelKhususSafe() {
+  const mapObj = {};
+  try {
+    let from = 0;
+    const step = 1000;
+    while (true) {
+      const { data, error } = await db
+        .from('mapping_idpel_petugas')
+        .select('idpel,kode')
+        .order('idpel', { ascending: true })
+        .range(from, from + step - 1);
+      if (error || !data || data.length === 0) break;
+      data.forEach(r => {
+        if (r.idpel && r.kode) mapObj[String(r.idpel).trim()] = String(r.kode).trim();
+      });
+      if (data.length < step) break;
+      from += step;
+    }
+  } catch (e) {}
+  return mapObj;
+}
+
 async function bangunPetaPetugasDariTunggakan(targetKode, btnDownload) {
-  // Pemetaan murni berdasarkan rute KOKED/KDDK (verifikasi mayoritas 6 & 7 karakter) + Daya > 33.000 VA (PLN)
-  // Tanpa menarik IDPEL nyasar dari rute petugas lain
+  // Pemetaan berdasarkan rute KOKED/KDDK (verifikasi mayoritas 6 & 7 karakter) + pemetaan resmi mapping_idpel_petugas + Daya > 33.000 VA (PLN)
   const namaByKode = {};
   daftarMasterPetugas.forEach(p => {
     if (p.kode) namaByKode[String(p.kode).toLowerCase()] = p.nama_petugas || p.kode;
   });
   namaByKode["pln"] = "PLN";
+  const customIdpelMap = await ambilSemuaMappingIdpelKhususSafe();
 
   if (targetKode && targetKode !== "semua" && targetKode !== "pisah_sheet") {
     if (targetKode.toUpperCase() === "PLN") {
-      return { mode: "single", targetKode: "PLN", validP6: new Set(), validP7: new Set(), namaByKode };
+      return { mode: "single", targetKode: "PLN", validP6: new Set(), validP7: new Set(), customIdpelMap, namaByKode };
     }
 
     btnDownload.innerText = "⏳ Memverifikasi rute petugas " + targetKode.toUpperCase() + "...";
@@ -4740,7 +5097,7 @@ async function bangunPetaPetugasDariTunggakan(targetKode, btnDownload) {
       }
     }
 
-    return { mode: "single", targetKode, validP6, validP7, namaByKode };
+    return { mode: "single", targetKode, validP6, validP7, customIdpelMap, namaByKode };
   }
 
   // Untuk mode "semua" & "pisah_sheet" pada dataplg3: bangun peta mayoritas 7-karakter & 6-karakter KOKED -> kode petugas
@@ -4805,7 +5162,7 @@ async function bangunPetaPetugasDariTunggakan(targetKode, btnDownload) {
     }
   });
 
-  return { mode: "all", p6ToKode, p7ToKode, namaByKode };
+  return { mode: "all", p6ToKode, p7ToKode, customIdpelMap, namaByKode };
 }
 
 async function eksekusiDownloadKhusus() {
@@ -4943,14 +5300,31 @@ async function eksekusiDownloadKhusus() {
       };
 
       if (petaMasterPetugas && petaMasterPetugas.mode === "single") {
-        if (fPetugas.toUpperCase() !== "PLN" && petaMasterPetugas.validP6.size === 0 && petaMasterPetugas.validP7.size === 0) {
+        const customIdpelsPetugas = Object.keys(petaMasterPetugas.customIdpelMap || {}).filter(
+          id => String(petaMasterPetugas.customIdpelMap[id] || "").toLowerCase() === fPetugas.toLowerCase()
+        );
+        if (fPetugas.toUpperCase() !== "PLN" && petaMasterPetugas.validP6.size === 0 && petaMasterPetugas.validP7.size === 0 && customIdpelsPetugas.length === 0) {
           dataToProcess = [];
         } else {
-          try {
-            dataToProcess = await tarikMasterDenganFilter(true);
-          } catch (filterErr) {
-            console.warn("Filter server dataplg3 fallback ke tarik penuh:", filterErr);
-            dataToProcess = await tarikMasterDenganFilter(false);
+          if (fPetugas.toUpperCase() === "PLN" || petaMasterPetugas.validP6.size > 0 || petaMasterPetugas.validP7.size > 0) {
+            try {
+              dataToProcess = await tarikMasterDenganFilter(true);
+            } catch (filterErr) {
+              console.warn("Filter server dataplg3 fallback ke tarik penuh:", filterErr);
+              dataToProcess = await tarikMasterDenganFilter(false);
+            }
+          }
+          // Tambahkan IDPEL khusus yang terdaftar di mapping_idpel_petugas untuk petugas ini
+          if (customIdpelsPetugas.length > 0) {
+            const sudahAdaSet = new Set(dataToProcess.map(r => String(ambilNilaiKolomFleksibel(r, ['idpel', 'IDPEL'])).trim()));
+            const belumAda = customIdpelsPetugas.filter(id => !sudahAdaSet.has(id));
+            for (let i = 0; i < belumAda.length; i += 100) {
+              const chunk = belumAda.slice(i, i + 100);
+              const { data: extraRows } = await db.from('dataplg3').select('*').in(colIdpel, chunk);
+              if (extraRows && extraRows.length > 0) {
+                dataToProcess = dataToProcess.concat(extraRows);
+              }
+            }
           }
         }
       } else {
@@ -4965,10 +5339,12 @@ async function eksekusiDownloadKhusus() {
       if (sumber !== "master") {
         return String(ambilNilaiKolomFleksibel(r, ['kode', 'KODE']) || "TANPA-KODE").trim();
       }
+      const idp = String(ambilNilaiKolomFleksibel(r, ['idpel', 'IDPEL'])).trim();
       const kddk = String(ambilNilaiKolomFleksibel(r, ['kddk', 'KDDK', 'koked', 'KOKED'])).trim().toUpperCase();
       const dayaNum = parseInt(String(ambilNilaiKolomFleksibel(r, ['daya', 'DAYA']) || '0').replace(/[^0-9]/g, ''), 10) || 0;
       const p7 = kddk.substring(0, 7);
       const p6 = kddk.substring(0, 6);
+      const customKd = (petaMasterPetugas && petaMasterPetugas.customIdpelMap && dayaNum <= 33000) ? petaMasterPetugas.customIdpelMap[idp] : null;
 
       if (petaMasterPetugas) {
         if (petaMasterPetugas.mode === "single") {
@@ -4977,12 +5353,16 @@ async function eksekusiDownloadKhusus() {
             return (dayaNum > 33000) ? "PLN" : "";
           }
           if (dayaNum > 33000) return "";
+          if (customKd) {
+            return customKd.toLowerCase() === fPetugas.toLowerCase() ? customKd : "";
+          }
           if (petaMasterPetugas.validP6.has(p6) || petaMasterPetugas.validP7.has(p7)) {
             return fPetugas;
           }
           return "";
         } else if (petaMasterPetugas.mode === "all") {
           if (dayaNum > 33000) return "PLN";
+          if (customKd) return customKd;
           return petaMasterPetugas.p7ToKode[p7] || petaMasterPetugas.p6ToKode[p6] || "LAINNYA";
         }
       }
@@ -5823,6 +6203,615 @@ function unduhGambarDariModal() {
   document.body.removeChild(link);
 }
 
+
+// ============================================================================
+// TAB 6: EDIT NAMA PETUGAS & INPUT/UPLOAD IDPEL KHUSUS (DAYA <= 33.000 VA)
+// ============================================================================
+let daftarMappingIdpelTersimpan = [];
+
+function copyScriptSqlMappingIdpel() {
+  const preEl = document.getElementById("teksScriptSqlMappingIdpel");
+  if (!preEl) return;
+  navigator.clipboard.writeText(preEl.innerText).then(() => {
+    alert("✅ Script SQL berhasil di-copy! Silakan buka Dashboard Supabase -> SQL Editor -> Paste -> Run.");
+  }).catch(() => {
+    alert("Silakan blok dan copy script SQL di kotak hitam tersebut.");
+  });
+}
+
+async function muatTabKelolaPetugasDanIdpel() {
+  await muatTabelEditPetugas();
+  await muatDaftarMappingIdpel();
+}
+
+function toggleFormTambahPetugas() {
+  const box = document.getElementById("boxFormTambahPetugas");
+  if (box) box.classList.toggle("d-none");
+}
+
+async function muatTabelEditPetugas() {
+  const tbody = document.getElementById("tbodyEditNamaPetugas");
+  const selMap = document.getElementById("selectPetugasMappingIdpel");
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="4" class="text-center text-primary py-2 fw-bold">⏳ Memuat daftar petugas...</td></tr>';
+
+  try {
+    const { data, error } = await db.from('master_petugas').select('*').order('kode');
+    if (error) throw error;
+
+    daftarMasterPetugas = (data || []).filter(p => p.kode !== 'BARU');
+    daftarMasterPetugas.sort((a, b) => bandingkanKodePetugas(a.kode, b.kode));
+
+    if (selMap) {
+      let optHtml = '<option value="AUTO_KOLOM">✨ Otomatis dari Kolom KODE (Untuk File / Paste 2 Kolom: IDPEL + KODE)</option>';
+      daftarMasterPetugas.forEach(p => {
+        optHtml += '<option value="' + p.kode + '">' + String(p.kode).toUpperCase() + ' - ' + (p.nama_petugas || p.kode) + '</option>';
+      });
+      selMap.innerHTML = optHtml;
+    }
+
+    renderBarisEditPetugas();
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger py-2">❌ Gagal memuat petugas: ' + err.message + '</td></tr>';
+  }
+}
+
+function renderBarisEditPetugas() {
+  const tbody = document.getElementById("tbodyEditNamaPetugas");
+  if (!tbody) return;
+  const kw = (document.getElementById("cariEditPetugas")?.value || "").trim().toLowerCase();
+
+  const filtered = daftarMasterPetugas.filter(p => {
+    if (!kw) return true;
+    return String(p.kode || "").toLowerCase().includes(kw) ||
+           String(p.nama_petugas || "").toLowerCase().includes(kw) ||
+           String(p.koordinator || "").toLowerCase().includes(kw);
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-2">Tidak ada petugas yang cocok.</td></tr>';
+    return;
+  }
+
+  let html = "";
+  filtered.forEach(p => {
+    const kSafe = String(p.kode || "").replace(/'/g, "\'");
+    const nmVal = String(p.nama_petugas || "").replace(/"/g, "&quot;");
+    const koVal = String(p.koordinator || "").replace(/"/g, "&quot;");
+    html +=
+      '<tr data-kode="' + kSafe + '">' +
+        '<td class="text-center fw-bold bg-light">' + String(p.kode || "").toUpperCase() + '</td>' +
+        '<td><input type="text" class="form-control form-control-sm py-0 inp-edit-nama-ptg" id="editNama-' + p.kode + '" value="' + nmVal + '" data-orig="' + nmVal + '"></td>' +
+        '<td><input type="text" class="form-control form-control-sm py-0 inp-edit-koord-ptg" id="editKoord-' + p.kode + '" value="' + koVal + '" data-orig="' + koVal + '"></td>' +
+        '<td class="text-center">' +
+          '<button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-bold" style="font-size:0.70rem;" onclick="simpanEditSatuPetugas('' + kSafe + '')">💾 Simpan</button>' +
+        '</td>' +
+      '</tr>';
+  });
+  tbody.innerHTML = html;
+}
+
+function filterTabelEditPetugas() {
+  renderBarisEditPetugas();
+}
+
+async function simpanEditSatuPetugas(kode) {
+  const statusEl = document.getElementById("statusProsesModal");
+  const inpNama = document.getElementById("editNama-" + kode);
+  const inpKoord = document.getElementById("editKoord-" + kode);
+  if (!inpNama || !inpKoord) return;
+
+  const namaBaru = inpNama.value.trim();
+  const koordBaru = inpKoord.value.trim();
+  if (!namaBaru) {
+    statusEl.innerHTML = '<span class="text-danger">⚠️ Nama petugas tidak boleh kosong!</span>';
+    return;
+  }
+
+  statusEl.innerHTML = '<span class="text-primary">⏳ Menyimpan perubahan petugas <b>' + kode.toUpperCase() + '</b> &amp; menyinkronkan ke tabel rekap...</span>';
+  try {
+    const { error: errMaster } = await db
+      .from('master_petugas')
+      .update({ nama_petugas: namaBaru, koordinator: koordBaru })
+      .eq('kode', kode);
+    if (errMaster) throw errMaster;
+
+    const { error: errTungg } = await db
+      .from('data_tunggakan')
+      .update({ nama_petugas: namaBaru, koordinator: koordBaru, updated_at: new Date().toISOString() })
+      .ilike('kode', kode);
+    if (errTungg) throw errTungg;
+
+    inpNama.dataset.orig = namaBaru;
+    inpKoord.dataset.orig = koordBaru;
+
+    await muatDaftarPetugasModal();
+    await muatTabelEditPetugas();
+    sheetCache = {};
+    loadSheet(currentSheet, true);
+
+    statusEl.innerHTML = '<span class="text-success">✅ Petugas <b>' + kode.toUpperCase() + '</b> berhasil diubah menjadi <b>' + namaBaru + '</b> (' + koordBaru + ') dan langsung disinkronkan!</span>';
+  } catch (err) {
+    statusEl.innerHTML = '<span class="text-danger">❌ Gagal menyimpan perubahan petugas: ' + err.message + '</span>';
+  }
+}
+
+async function simpanSemuaEditPetugas() {
+  const statusEl = document.getElementById("statusProsesModal");
+  const rows = document.querySelectorAll("#tbodyEditNamaPetugas tr[data-kode]");
+  const berubah = [];
+
+  rows.forEach(tr => {
+    const kode = tr.dataset.kode;
+    const inpNama = tr.querySelector(".inp-edit-nama-ptg");
+    const inpKoord = tr.querySelector(".inp-edit-koord-ptg");
+    if (!inpNama || !inpKoord) return;
+    const nm = inpNama.value.trim();
+    const ko = inpKoord.value.trim();
+    if (nm !== inpNama.dataset.orig || ko !== inpKoord.dataset.orig) {
+      if (nm) berubah.push({ kode, nama_petugas: nm, koordinator: ko });
+    }
+  });
+
+  if (berubah.length === 0) {
+    statusEl.innerHTML = '<span class="text-info">ℹ️ Tidak ada perubahan nama petugas / koordinator untuk disimpan.</span>';
+    return;
+  }
+
+  try {
+    for (let i = 0; i < berubah.length; i++) {
+      const item = berubah[i];
+      statusEl.innerHTML = '<span class="text-primary">⏳ Menyimpan petugas <b>' + item.kode.toUpperCase() + '</b> (' + (i + 1) + '/' + berubah.length + ')...</span>';
+      const { error: e1 } = await db
+        .from('master_petugas')
+        .update({ nama_petugas: item.nama_petugas, koordinator: item.koordinator })
+        .eq('kode', item.kode);
+      if (e1) throw e1;
+
+      const { error: e2 } = await db
+        .from('data_tunggakan')
+        .update({ nama_petugas: item.nama_petugas, koordinator: item.koordinator, updated_at: new Date().toISOString() })
+        .ilike('kode', item.kode);
+      if (e2) throw e2;
+    }
+
+    await muatDaftarPetugasModal();
+    await muatTabelEditPetugas();
+    sheetCache = {};
+    loadSheet(currentSheet, true);
+    statusEl.innerHTML = '<span class="text-success">✅ Berhasil menyimpan dan menyinkronkan ' + berubah.length + ' petugas!</span>';
+  } catch (err) {
+    statusEl.innerHTML = '<span class="text-danger">❌ Gagal menyimpan perubahan massal: ' + err.message + '</span>';
+  }
+}
+
+async function simpanPetugasBaru() {
+  const statusEl = document.getElementById("statusProsesModal");
+  const kode = (document.getElementById("inputKodePetugasBaru")?.value || "").trim().toLowerCase();
+  const nama = (document.getElementById("inputNamaPetugasBaru")?.value || "").trim().toUpperCase();
+  const koord = (document.getElementById("inputKoordPetugasBaru")?.value || "").trim().toUpperCase();
+
+  if (!kode || !nama) {
+    statusEl.innerHTML = '<span class="text-danger">⚠️ Isi Kode dan Nama Petugas baru terlebih dahulu!</span>';
+    return;
+  }
+
+  statusEl.innerHTML = '<span class="text-primary">⏳ Menambahkan petugas baru <b>' + kode.toUpperCase() + '</b>...</span>';
+  try {
+    const { error } = await db.from('master_petugas').upsert({
+      kode: kode,
+      nama_petugas: nama,
+      koordinator: koord || '-',
+      tgl_berangkat_invoice: 15,
+      tambah_tunggakan_ke_invoice: false,
+      batas_tgl_l1_invoice: 31
+    }, { onConflict: 'kode' });
+    if (error) throw error;
+
+    document.getElementById("inputKodePetugasBaru").value = "";
+    document.getElementById("inputNamaPetugasBaru").value = "";
+    document.getElementById("inputKoordPetugasBaru").value = "";
+    document.getElementById("boxFormTambahPetugas").classList.add("d-none");
+
+    await muatDaftarPetugasModal();
+    await muatTabelEditPetugas();
+    statusEl.innerHTML = '<span class="text-success">✅ Petugas <b>' + kode.toUpperCase() + ' - ' + nama + '</b> berhasil ditambahkan!</span>';
+  } catch (err) {
+    statusEl.innerHTML = '<span class="text-danger">❌ Gagal menambah petugas: ' + err.message + '</span>';
+  }
+}
+
+function downloadTemplateMappingIdpel() {
+  if (window.AppInventor) {
+    alert("Fitur download template hanya tersedia melalui Web Browser (Chrome/Safari).");
+    return;
+  }
+  const contoh = [
+    { IDPEL: "524050000001", KODE_PETUGAS: "c01" },
+    { IDPEL: "524050000002", KODE_PETUGAS: "c08" }
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(contoh), "Template_IDPEL_Petugas");
+  XLSX.writeFile(wb, "Template_IDPEL_Khusus_Petugas.xlsx");
+}
+
+async function muatDaftarMappingIdpel() {
+  const tbody = document.getElementById("tbodyDaftarMappingIdpel");
+  const badge = document.getElementById("badgeJmlMappingIdpel");
+  const boxSql = document.getElementById("boxInfoSqlMappingIdpel");
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="3" class="text-center text-primary py-2">⏳ Memuat daftar IDPEL khusus...</td></tr>';
+
+  try {
+    let allMap = [];
+    let from = 0;
+    const step = 1000;
+    while (true) {
+      const { data, error } = await db
+        .from('mapping_idpel_petugas')
+        .select('idpel,kode,updated_at')
+        .order('kode', { ascending: true })
+        .order('idpel', { ascending: true })
+        .range(from, from + step - 1);
+
+      if (error) {
+        if (cekErrorTabelBelumAda(error)) {
+          if (boxSql) boxSql.classList.remove("d-none");
+          daftarMappingIdpelTersimpan = [];
+          if (badge) badge.innerText = "0";
+          tbody.innerHTML = '<tr><td colspan="3" class="text-center text-warning text-dark py-2 fw-bold">⚠️ Tabel <code>mapping_idpel_petugas</code> belum dibuat. Jalankan Script SQL di atas agar pemetaan permanen tersimpan di server.</td></tr>';
+          return;
+        }
+        throw error;
+      }
+
+      if (boxSql) boxSql.classList.add("d-none");
+      if (!data || data.length === 0) break;
+      allMap = allMap.concat(data);
+      if (data.length < step) break;
+      from += step;
+    }
+
+    daftarMappingIdpelTersimpan = allMap;
+    if (badge) badge.innerText = allMap.length.toLocaleString("id-ID");
+    renderTabelMappingIdpel();
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="3" class="text-center text-danger py-2">❌ Gagal memuat: ' + err.message + '</td></tr>';
+  }
+}
+
+function renderTabelMappingIdpel() {
+  const tbody = document.getElementById("tbodyDaftarMappingIdpel");
+  if (!tbody) return;
+
+  const kw = (document.getElementById("cariMappingIdpel")?.value || "").trim().toLowerCase();
+  const namaMap = {};
+  daftarMasterPetugas.forEach(p => { namaMap[String(p.kode || "").toLowerCase()] = p.nama_petugas || p.kode; });
+
+  const filtered = daftarMappingIdpelTersimpan.filter(r => {
+    if (!kw) return true;
+    const nm = (namaMap[String(r.kode || "").toLowerCase()] || "").toLowerCase();
+    return String(r.idpel || "").toLowerCase().includes(kw) ||
+           String(r.kode || "").toLowerCase().includes(kw) ||
+           nm.includes(kw);
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-2">Belum ada IDPEL khusus yang tersimpan.</td></tr>';
+    return;
+  }
+
+  const maxTampil = 300;
+  let html = "";
+  filtered.slice(0, maxTampil).forEach(r => {
+    const kd = String(r.kode || "").trim();
+    const nm = namaMap[kd.toLowerCase()] || kd;
+    const idSafe = String(r.idpel || "").replace(/'/g, "\'");
+    html +=
+      '<tr>' +
+        '<td class="fw-bold text-center">' + r.idpel + '</td>' +
+        '<td><span class="badge bg-primary me-1">' + kd.toUpperCase() + '</span> ' + nm + '</td>' +
+        '<td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="hapusSatuMappingIdpel('' + idSafe + '')" title="Hapus pemetaan IDPEL ini">🗑️</button></td>' +
+      '</tr>';
+  });
+  if (filtered.length > maxTampil) {
+    html += '<tr><td colspan="3" class="text-center text-muted small">...dan ' + (filtered.length - maxTampil).toLocaleString("id-ID") + ' IDPEL lainnya (gunakan kotak pencarian di atas untuk memfilter).</td></tr>';
+  }
+  tbody.innerHTML = html;
+}
+
+async function hapusSatuMappingIdpel(idpel) {
+  if (!confirm("Hapus pemetaan khusus untuk IDPEL " + idpel + "?")) return;
+  const statusEl = document.getElementById("statusProsesModal");
+  try {
+    const { error } = await db.from('mapping_idpel_petugas').delete().eq('idpel', idpel);
+    if (error) throw error;
+    await muatDaftarMappingIdpel();
+    statusEl.innerHTML = '<span class="text-success">✅ Pemetaan khusus untuk IDPEL <b>' + idpel + '</b> telah dihapus.</span>';
+  } catch (err) {
+    statusEl.innerHTML = '<span class="text-danger">❌ Gagal menghapus: ' + err.message + '</span>';
+  }
+}
+
+function exportDaftarMappingIdpelExcel() {
+  if (window.AppInventor) {
+    alert("Fitur download Excel hanya tersedia melalui Web Browser (Chrome/Safari).");
+    return;
+  }
+  if (!daftarMappingIdpelTersimpan || daftarMappingIdpelTersimpan.length === 0) {
+    alert("Belum ada data IDPEL khusus untuk didownload.");
+    return;
+  }
+  const namaMap = {};
+  daftarMasterPetugas.forEach(p => { namaMap[String(p.kode || "").toLowerCase()] = p.nama_petugas || p.kode; });
+  const rows = daftarMappingIdpelTersimpan.map(r => ({
+    IDPEL: r.idpel,
+    KODE_PETUGAS: r.kode,
+    NAMA_PETUGAS: namaMap[String(r.kode || "").toLowerCase()] || r.kode
+  }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "IDPEL_Khusus");
+  XLSX.writeFile(wb, "Daftar_IDPEL_Khusus_Petugas.xlsx");
+}
+
+function cocokkanKodePetugasValid(rawKode) {
+  if (!rawKode) return "";
+  const clean = String(rawKode).trim();
+  const found = daftarMasterPetugas.find(p =>
+    String(p.kode || "").toLowerCase() === clean.toLowerCase() ||
+    String(p.nama_petugas || "").toLowerCase() === clean.toLowerCase()
+  );
+  if (found) return found.kode;
+  if (/^c\d{2}$/i.test(clean)) return clean.toLowerCase();
+  return "";
+}
+
+async function terapkanDaftarMappingKeDataTunggakan(daftarPair, statusEl, cekBatasDaya) {
+  // Cek daya di data_tunggakan & dataplg3 jika cekBatasDaya aktif (<= 33.000 VA)
+  const petaPetugasInfo = {};
+  daftarMasterPetugas.forEach(p => {
+    petaPetugasInfo[String(p.kode || "").toLowerCase()] = {
+      kode: p.kode,
+      nama_petugas: p.nama_petugas || p.kode,
+      koordinator: p.koordinator || ""
+    };
+  });
+
+  const dayaMap = {};
+  const semuaIdpel = daftarPair.map(x => x.idpel);
+
+  if (cekBatasDaya) {
+    for (let i = 0; i < semuaIdpel.length; i += 100) {
+      const chunk = semuaIdpel.slice(i, i + 100);
+      statusEl.innerHTML = '<span class="text-primary">⏳ Memeriksa batas daya (&le; 33.000 VA): ' + Math.min(i + 100, semuaIdpel.length) + ' / ' + semuaIdpel.length + '...</span>';
+      const { data: dTungg } = await db.from('data_tunggakan').select('idpel,daya').in('idpel', chunk);
+      if (dTungg) {
+        dTungg.forEach(r => {
+          dayaMap[String(r.idpel).trim()] = parseInt(String(r.daya || '0').replace(/[^0-9]/g, ''), 10) || 0;
+        });
+      }
+      // Untuk yang belum ada di data_tunggakan, cek di dataplg3
+      const sisaCek = chunk.filter(id => dayaMap[id] === undefined);
+      if (sisaCek.length > 0) {
+        try {
+          const { data: dMaster } = await db.from('dataplg3').select('*').in('IDPEL', sisaCek);
+          if (dMaster && dMaster.length > 0) {
+            dMaster.forEach(r => {
+              const idp = String(ambilNilaiKolomFleksibel(r, ['IDPEL', 'idpel'])).trim();
+              const dy = parseInt(String(ambilNilaiKolomFleksibel(r, ['DAYA', 'daya']) || '0').replace(/[^0-9]/g, ''), 10) || 0;
+              if (idp) dayaMap[idp] = dy;
+            });
+          }
+        } catch (e) {}
+      }
+    }
+  }
+
+  const validPairs = [];
+  const dilewatiDayaTinggi = [];
+  daftarPair.forEach(item => {
+    const dy = dayaMap[item.idpel] || 0;
+    if (cekBatasDaya && dy > 33000) {
+      dilewatiDayaTinggi.push(item.idpel + ' (' + dy.toLocaleString("id-ID") + ' VA)');
+    } else {
+      validPairs.push(item);
+    }
+  });
+
+  if (validPairs.length === 0) {
+    return { validCount: 0, savedServer: false, dilewatiDayaTinggi };
+  }
+
+  // 1. Simpan permanen ke tabel mapping_idpel_petugas (jika sudah ada di Supabase)
+  let savedServer = true;
+  try {
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < validPairs.length; i += 500) {
+      const chunkPayload = validPairs.slice(i, i + 500).map(x => ({
+        idpel: x.idpel,
+        kode: x.kode,
+        updated_at: nowIso
+      }));
+      statusEl.innerHTML = '<span class="text-primary">☁️ Menyimpan pemetaan permanen: ' + Math.min(i + 500, validPairs.length) + ' / ' + validPairs.length + '...</span>';
+      const { error } = await db.from('mapping_idpel_petugas').upsert(chunkPayload, { onConflict: 'idpel' });
+      if (error) {
+        savedServer = false;
+        if (cekErrorTabelBelumAda(error)) {
+          const boxSql = document.getElementById("boxInfoSqlMappingIdpel");
+          if (boxSql) boxSql.classList.remove("d-none");
+        }
+        break;
+      }
+    }
+  } catch (e) {
+    savedServer = false;
+  }
+
+  // 2. Langsung update ke data_tunggakan bulan berjalan (dikelompokkan per petugas)
+  const grupPerKode = {};
+  validPairs.forEach(item => {
+    const kLow = item.kode.toLowerCase();
+    if (!grupPerKode[kLow]) grupPerKode[kLow] = [];
+    grupPerKode[kLow].push(item.idpel);
+  });
+
+  const daftarKodeUnik = Object.keys(grupPerKode);
+  for (let idx = 0; idx < daftarKodeUnik.length; idx++) {
+    const kLow = daftarKodeUnik[idx];
+    const info = petaPetugasInfo[kLow] || { kode: kLow, nama_petugas: kLow.toUpperCase(), koordinator: "" };
+    const idpelsGrup = grupPerKode[kLow];
+
+    for (let i = 0; i < idpelsGrup.length; i += 100) {
+      const chunk = idpelsGrup.slice(i, i + 100);
+      statusEl.innerHTML = '<span class="text-primary">⚡ Menerapkan ke data bulan ini — Petugas <b>' + info.kode.toUpperCase() + '</b> (' + Math.min(i + 100, idpelsGrup.length) + '/' + idpelsGrup.length + ')...</span>';
+      let q = db.from('data_tunggakan')
+        .update({
+          kode: info.kode,
+          nama_petugas: info.nama_petugas,
+          koordinator: info.koordinator,
+          updated_at: new Date().toISOString()
+        })
+        .in('idpel', chunk);
+      if (cekBatasDaya) {
+        q = q.lte('daya', 33000);
+      }
+      const { error } = await q;
+      if (error) throw error;
+    }
+  }
+
+  return { validCount: validPairs.length, savedServer, dilewatiDayaTinggi };
+}
+
+async function prosesSimpanMappingIdpelPetugas() {
+  const statusEl = document.getElementById("statusProsesModal");
+  const btn = document.getElementById("btnSimpanMappingIdpel");
+  const petugasDipilih = document.getElementById("selectPetugasMappingIdpel").value;
+  const fileEl = document.getElementById("fileMappingIdpelPetugas");
+  const textVal = (document.getElementById("textMappingIdpelPetugas")?.value || "").trim();
+  const cekBatasDaya = document.getElementById("chkBatasDayaMapping")?.checked ?? true;
+
+  if (daftarMasterPetugas.length === 0) {
+    await muatTabelEditPetugas();
+  }
+
+  const mapHasil = new Map(); // idpel -> kode
+
+  try {
+    if (fileEl && fileEl.files && fileEl.files.length > 0) {
+      const file = fileEl.files[0];
+      statusEl.innerHTML = '<span class="text-primary">⏳ Membaca file <b>' + file.name + '</b>...</span>';
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { raw: true });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+
+      let headerIdx = -1, idxIdpel = 0, idxKode = 1;
+      for (let i = 0; i < Math.min(10, rows.length); i++) {
+        const clean = rows[i].map(c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, ""));
+        const posId = clean.findIndex(h => h === "IDPEL" || h === "IDPELANGGAN");
+        if (posId !== -1) {
+          headerIdx = i;
+          idxIdpel = posId;
+          const posKd = clean.findIndex(h => ["KODE", "KODEPETUGAS", "PETUGAS", "KDPETUGAS", "KODEPTG", "CATER"].includes(h));
+          idxKode = posKd;
+          break;
+        }
+      }
+
+      const startRow = headerIdx !== -1 ? headerIdx + 1 : 0;
+      for (let i = startRow; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r || r.length === 0) continue;
+        const idp = String(r[idxIdpel] ?? "").replace(/\.0$/, "").replace(/[^0-9]/g, "").trim();
+        if (idp.length < 10) continue;
+
+        let kd = "";
+        if (idxKode >= 0 && r[idxKode] !== undefined && String(r[idxKode]).trim() !== "") {
+          kd = cocokkanKodePetugasValid(r[idxKode]);
+        }
+        if (!kd && petugasDipilih && petugasDipilih !== "AUTO_KOLOM") {
+          kd = petugasDipilih;
+        }
+        if (kd) mapHasil.set(idp, kd);
+      }
+    } else if (textVal !== "") {
+      const lines = textVal.split(/\r?\n/).map(l => l.trim()).filter(l => l !== "");
+      lines.forEach(line => {
+        const parts = line.split(/[\t,; ]+/).map(s => s.trim()).filter(Boolean);
+        if (parts.length === 0) return;
+        const idp = parts[0].replace(/\.0$/, "").replace(/[^0-9]/g, "").trim();
+        if (idp.length < 10) return;
+
+        let kd = "";
+        if (parts.length >= 2) {
+          kd = cocokkanKodePetugasValid(parts[1]);
+        }
+        if (!kd && petugasDipilih && petugasDipilih !== "AUTO_KOLOM") {
+          kd = petugasDipilih;
+        }
+        if (kd) mapHasil.set(idp, kd);
+      });
+    } else {
+      statusEl.innerHTML = '<span class="text-danger">⚠️ Pilih file Excel/CSV atau Paste daftar IDPEL terlebih dahulu!</span>';
+      return;
+    }
+
+    const daftarPair = Array.from(mapHasil.entries()).map(([idpel, kode]) => ({ idpel, kode }));
+    if (daftarPair.length === 0) {
+      statusEl.innerHTML = '<span class="text-danger">⚠️ Tidak ditemukan pasangan IDPEL &amp; Petugas yang valid! Pastikan memilih Petugas di kolom nomor 1 (atau sertakan kolom KODE seperti c01, c08 di file/paste).</span>';
+      return;
+    }
+
+    if (btn) btn.disabled = true;
+    const hasil = await terapkanDaftarMappingKeDataTunggakan(daftarPair, statusEl, cekBatasDaya);
+
+    if (hasil.validCount === 0) {
+      statusEl.innerHTML = '<span class="text-warning text-dark">⚠️ Semua IDPEL dilewati karena dayanya di atas 33.000 VA: ' + hasil.dilewatiDayaTinggi.slice(0, 5).join(", ") + '</span>';
+      return;
+    }
+
+    if (fileEl) fileEl.value = "";
+    document.getElementById("textMappingIdpelPetugas").value = "";
+    sheetCache = {};
+    await muatDaftarMappingIdpel();
+    loadSheet(currentSheet, true);
+
+    let msgSkip = hasil.dilewatiDayaTinggi.length > 0
+      ? '<br><small class="text-warning text-dark">⚠️ ' + hasil.dilewatiDayaTinggi.length + ' IDPEL daya &gt; 33.000 VA diabaikan (tetap PLN).</small>'
+      : '';
+    let msgMode = hasil.savedServer
+      ? '✅ Berhasil menyimpan <b>' + hasil.validCount.toLocaleString("id-ID") + ' IDPEL khusus</b> secara permanen ke server &amp; langsung diterapkan ke rekap bulan ini!'
+      : '✅ <b>' + hasil.validCount.toLocaleString("id-ID") + ' IDPEL</b> langsung diterapkan ke rekap bulan ini! <br><small class="text-warning text-dark">⚠️ Jalankan Script SQL di kotak kuning atas 1x agar pemetaan ini tersimpan permanen untuk bulan depan.</small>';
+
+    statusEl.innerHTML = '<span class="text-success">' + msgMode + '</span>' + msgSkip;
+  } catch (err) {
+    statusEl.innerHTML = '<span class="text-danger">❌ Gagal memproses IDPEL khusus: ' + err.message + '</span>';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function terapkanUlangSemuaMappingKeBulanIni() {
+  const statusEl = document.getElementById("statusProsesModal");
+  if (!daftarMappingIdpelTersimpan || daftarMappingIdpelTersimpan.length === 0) {
+    statusEl.innerHTML = '<span class="text-warning text-dark">⚠️ Belum ada daftar IDPEL khusus yang tersimpan.</span>';
+    return;
+  }
+  const cekBatasDaya = document.getElementById("chkBatasDayaMapping")?.checked ?? true;
+  try {
+    const daftarPair = daftarMappingIdpelTersimpan.map(r => ({ idpel: String(r.idpel).trim(), kode: String(r.kode).trim() }));
+    const hasil = await terapkanDaftarMappingKeDataTunggakan(daftarPair, statusEl, cekBatasDaya);
+    sheetCache = {};
+    loadSheet(currentSheet, true);
+    statusEl.innerHTML = '<span class="text-success">✅ Selesai menerapkan ulang <b>' + hasil.validCount.toLocaleString("id-ID") + ' IDPEL khusus</b> ke data bulan ini!</span>';
+  } catch (err) {
+    statusEl.innerHTML = '<span class="text-danger">❌ Gagal menerapkan ulang: ' + err.message + '</span>';
+  }
+}
+
 loadSheet(new Date().getDate() >= 21 ? "lembar1" : "lembar2");
 </script>
 
@@ -5840,4 +6829,5 @@ document.addEventListener('click', function(e) {
 
 </body>
 </html>
+
 
