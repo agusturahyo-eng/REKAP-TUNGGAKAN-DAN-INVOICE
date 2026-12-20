@@ -154,6 +154,10 @@ tr.clickable:hover td { filter: brightness(0.92); }
       <button id="btnBackupRekap" class="btn btn-dark btn-sm fw-bold shadow-sm d-none" onclick="buatBackupRekapBulanan()" title="Download Arsip Tampilan Rekap & Excel Lembar 1, 2, dan 3">
         📦 Backup Rekap L1-L3
       </button>
+      <!-- Tombol Tetapkan Petugas (Daya <= 33.000 VA Koked Luar Petugas) -->
+      <button id="btnTetapkanPetugasBaru" class="btn btn-outline-danger btn-sm fw-bold shadow-sm d-none" onclick="bukaModalTetapkanPetugasLuarKoked()" title="Tetapkan petugas untuk pelanggan daya <= 33.000 VA yang kokednya di luar rute petugas (BARU / Tanpa Kode)">
+        🧭 Petugas Luar Koked <span id="badgeBtnLuarKoked" class="badge bg-danger ms-1 d-none">0</span>
+      </button>
       <!-- Tombol Kelola & Update Data -->
       <button id="btnAdmin" class="btn btn-primary btn-sm fw-bold shadow-sm d-none" data-bs-toggle="modal" data-bs-target="#adminModal" onclick="muatDaftarPetugasModal()">
         ⚙️ Kelola & Update Data
@@ -816,7 +820,10 @@ END $ inject $;</pre>
             <div class="card border-success shadow-sm">
               <div class="card-header bg-success text-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
                 <span class="fw-bold small">B. Input / Upload IDPEL Khusus ke Petugas (Daya &le; 33.000 VA di Luar Koked)</span>
-                <button type="button" class="btn btn-light btn-sm fw-bold py-0 px-2 text-success" onclick="downloadTemplateMappingIdpel()">📄 Download Template Excel</button>
+                <div class="d-flex gap-1 flex-wrap">
+                  <button type="button" class="btn btn-warning btn-sm fw-bold py-0 px-2 text-dark" onclick="bukaModalTetapkanPetugasDariAdmin()">🧭 Pilih Langsung Pelanggan Luar Koked</button>
+                  <button type="button" class="btn btn-light btn-sm fw-bold py-0 px-2 text-success" onclick="downloadTemplateMappingIdpel()">📄 Download Template Excel</button>
+                </div>
               </div>
               <div class="card-body p-2 bg-light small">
 
@@ -1095,6 +1102,105 @@ $function$;</pre>
   </div>
 </div>
 
+<!-- ================= MODAL TETAPKAN PETUGAS PELANGGAN DAYA <= 33.000 VA DI LUAR KOKED ================= -->
+<div class="modal fade" id="tetapkanPetugasLuarKokedModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-danger text-white py-2">
+        <h6 class="modal-title fw-bold">🧭 Tetapkan Petugas — Daya &le; 33.000 VA (Koked di Luar Petugas / BARU)</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body small bg-light">
+
+        <!-- KONTROL SUMBER DATA & FILTER -->
+        <div class="card border-danger shadow-sm mb-2">
+          <div class="card-body p-2 bg-white">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-5">
+                <label class="form-label fw-bold text-danger mb-1">1. Sumber Data yang Dipindai:</label>
+                <select id="lkSumberScan" class="form-select form-select-sm fw-bold border-danger" onchange="muatDataPelangganLuarKoked()">
+                  <option value="tunggakan_baru">📋 Tunggakan Bulan Ini — Status BARU / Tanpa Kode Saja (Cepat)</option>
+                  <option value="tunggakan_semua_luar">🔍 Tunggakan Bulan Ini — Semua Koked di Luar 42 Rute Petugas</option>
+                  <option value="master_luar">🗂️ Master Pelanggan (dataplg3) — Semua KDDK di Luar 42 Rute Petugas</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label fw-bold mb-1">2. Filter Status:</label>
+                <select id="lkFilterStatus" class="form-select form-select-sm" onchange="renderTabelPelangganLuarKoked()">
+                  <option value="belum">Belum Ada Petugas (BARU / Kosong)</option>
+                  <option value="semua">Semua (Termasuk Sudah Ditentukan)</option>
+                  <option value="sudah">Sudah Ditentukan Saja</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-bold mb-1">3. Cari IDPEL / Nama / Alamat / Koked / Gardu:</label>
+                <div class="input-group input-group-sm">
+                  <input type="text" id="lkInputCari" class="form-control" placeholder="Ketik kata kunci..." oninput="renderTabelPelangganLuarKoked()">
+                  <button type="button" class="btn btn-outline-danger fw-bold" onclick="muatDataPelangganLuarKoked()" title="Muat Ulang dari Server">🔄</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BARIS AKSI MASSAL & RINGKASAN -->
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 p-2 border rounded bg-white shadow-sm">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge bg-danger py-2 px-2" id="lkBadgeTotal">0 Pelanggan</span>
+            <span class="badge bg-secondary py-2 px-2" id="lkBadgeTerpilih">0 Dicentang</span>
+            <div class="input-group input-group-sm" style="width: auto;">
+              <span class="input-group-text fw-bold bg-light">Set Massal:</span>
+              <select id="lkSelectPetugasMassal" class="form-select form-select-sm fw-bold text-primary" style="max-width: 210px;">
+                <option value="">-- Pilih Petugas --</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm fw-bold" onclick="terapkanPetugasMassalKeCentang()">⚡ Terapkan ke Centang</button>
+            </div>
+          </div>
+          <div class="d-flex gap-1 flex-wrap">
+            <button type="button" id="btnLkSimpanSemua" class="btn btn-success btn-sm fw-bold shadow-sm" onclick="simpanSemuaPilihanLuarKoked()">
+              💾 Simpan Semua Pilihan (<span id="lkCountPending">0</span>)
+            </button>
+            <button type="button" class="btn btn-outline-success btn-sm fw-bold" onclick="exportExcelPelangganLuarKoked()">
+              📥 Excel
+            </button>
+          </div>
+        </div>
+
+        <div id="statusModalLuarKoked" class="mb-2 fw-bold text-center"></div>
+
+        <!-- TABEL DAFTAR PELANGGAN LUAR KOKED -->
+        <div class="table-responsive border rounded bg-white shadow-sm" style="max-height: 55vh; overflow-y: auto;">
+          <table class="table table-sm table-bordered table-hover align-middle mb-0" style="font-size: 0.76rem;">
+            <thead class="table-dark text-center" style="position: sticky; top: 0; z-index: 2;">
+              <tr>
+                <th style="width:32px;"><input type="checkbox" class="form-check-input" id="lkChkAll" onchange="toggleCentangSemuaLuarKoked(this.checked)"></th>
+                <th>IDPEL &amp; Daya</th>
+                <th>Nama &amp; Alamat</th>
+                <th>Koked &amp; Gardu</th>
+                <th>Status Sekarang</th>
+                <th style="min-width: 220px;">Tentukan Petugas (c01 - c36)</th>
+                <th style="width: 75px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyPelangganLuarKoked">
+              <tr><td colspan="7" class="text-center text-muted py-4">Memuat data pelanggan daya &le; 33.000 VA...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mt-2 text-muted" style="font-size: 0.73rem;">
+          💡 <b>Otomatis Permanen:</b> Setiap petugas yang Anda pilih di sini akan langsung disimpan ke tabel <code>mapping_idpel_petugas</code> sekaligus memperbarui data bulan berjalan di <code>data_tunggakan</code>, sehingga bulan depan tidak akan masuk ke baris <b>BARU</b> lagi.
+        </div>
+
+      </div>
+      <div class="modal-footer py-1 bg-white d-flex justify-content-between">
+        <span class="text-muted small">Khusus pelanggan daya <b>&le; 33.000 VA</b> (Pelanggan daya &gt; 33.000 VA otomatis tetap di <b>PLN</b>).</span>
+        <button type="button" class="btn btn-secondary btn-sm fw-bold" data-bs-dismiss="modal">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ================= MODAL PREVIEW GAMBAR ================= -->
 <div class="modal fade" id="previewGambarModal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered modal-xl">
@@ -1311,6 +1417,8 @@ function klikTombolPin() {
       localStorage.removeItem("ulp_saved_pin");
       isPrinterUnlocked = false;
       document.getElementById("btnAdmin").classList.add("d-none");
+      const btnLkHide = document.getElementById("btnTetapkanPetugasBaru");
+      if (btnLkHide) btnLkHide.classList.add("d-none");
       document.getElementById("btnBackupRekap").classList.add("d-none");
       document.getElementById("btnDownloadKhusus").classList.add("d-none");
       document.getElementById("btnCetakF4Utama").classList.add("d-none");
@@ -1334,6 +1442,8 @@ function terapkanAksesPin(inputPin, bukaModalOtomatis = false) {
     isPrinterUnlocked = true;
     localStorage.setItem("ulp_saved_pin", inputPin);
     document.getElementById("btnAdmin").classList.remove("d-none");
+    const btnLkShow = document.getElementById("btnTetapkanPetugasBaru");
+    if (btnLkShow) btnLkShow.classList.remove("d-none");
     document.getElementById("btnBackupRekap").classList.remove("d-none");
     document.getElementById("btnLockPin").innerHTML = "🔓 Admin";
     document.getElementById("btnLockPin").className = "btn btn-outline-success btn-sm fw-bold shadow-sm";
@@ -2066,6 +2176,22 @@ function renderPetugas() {
   h += '<td style="background-color: ' + wGrandTotal.bg + '; color: ' + wGrandTotal.text + ';">' + totalProgress + '%</td>' +
        '<td style="background-color: #5ce1e6; color: #0f172a;">' + globalTglNihil + '</td></tr>';
   document.getElementById("viewAreaLayar").innerHTML = h + '</tbody></table></div>';
+
+  // Perbarui badge jumlah pelanggan BARU / Tanpa Kode (daya <= 33.000 VA) di tombol toolbar
+  const badgeLk = document.getElementById("badgeBtnLuarKoked");
+  if (badgeLk) {
+    const jmlBaruLayar = allData.filter(r => {
+      const kd = String(r.kode || "").trim().toUpperCase();
+      const dy = parseInt(String(r.daya || "0").replace(/[^0-9]/g, ""), 10) || 0;
+      return dy <= 33000 && (!kd || kd === "BARU" || kd === "TANPA-KODE");
+    }).length;
+    if (jmlBaruLayar > 0) {
+      badgeLk.innerText = jmlBaruLayar;
+      badgeLk.classList.remove("d-none");
+    } else {
+      badgeLk.classList.add("d-none");
+    }
+  }
 }
 
 // ============================================================================
@@ -4788,10 +4914,14 @@ function openPetugas(k) {
   const btnCetakF4 = (currentSheet === 'invoice' && isPrinterUnlocked) 
     ? '<button class="btn btn-primary btn-sm fw-bold" onclick="bukaModalCetakF4(\'' + k + '\')">🖨️ Cetak PDF F4 (4/Lembar) & Admin</button>' 
     : '';
+  const btnTetapkanBaru = ((String(k).toUpperCase() === 'BARU' || String(k).toUpperCase() === 'TANPA-KODE') && typeof apakahAdminTerbuka === 'function' && apakahAdminTerbuka())
+    ? '<button class="btn btn-danger btn-sm fw-bold" onclick="bukaModalTetapkanPetugasLuarKoked()">🧭 Tetapkan Petugas Pelanggan Ini</button>'
+    : '';
   
   let h = '<div class="d-flex flex-column flex-md-row justify-content-between align-items-center mb-2 gap-2">' +
              '<h6 class="text-primary fw-bold mb-0">Petugas: ' + displayName + ' (' + k + ')</h6>' +
              '<div class="d-flex gap-1 flex-wrap">' +
+               btnTetapkanBaru +
                btnCetakF4 +
                '<button class="btn btn-success btn-sm fw-bold" onclick="exportSemuaExcel(\'' + k + '\')">📥 Download Data Lunas & Belum Lunas</button>' +
              '</div>' +
@@ -6810,6 +6940,517 @@ async function terapkanUlangSemuaMappingKeBulanIni() {
   } catch (err) {
     statusEl.innerHTML = '<span class="text-danger">❌ Gagal menerapkan ulang: ' + err.message + '</span>';
   }
+}
+
+
+// ============================================================================
+// MENU TETAPKAN PETUGAS DAYA <= 33.000 VA (KOKED DI LUAR 42 RUTE PETUGAS / BARU)
+// ============================================================================
+const SET_KOKED_STANDAR_PETUGAS = new Set([
+  'JCA','TAA','JCB','JCC','NCD','KBA','TAB','JCE','TAC','MBB',
+  'KAD','TAE','KCF','JCG','TAF','KAG','BBC','TAH','BCK','BBD',
+  'NCH','JBE','MBF','MBG','MBM','KBH','KBI','KAI','TAI','MCI',
+  'KBJ','NBJ','JCJ','KCJ','KCG','TAJ','MBK','KBL','TAK','KAL',
+  'JCL','MBD'
+]);
+
+let daftarPelangganLuarKoked = [];
+let pilihanPendingLuarKoked = {}; // idpel -> kode petugas baru
+
+function ambilKodeTengahKoked(koked) {
+  const s = String(koked || "").trim().toUpperCase();
+  return s.length >= 6 ? s.substring(3, 6) : "";
+}
+
+function apakahKokedDiLuarPetugas(koked) {
+  const mid3 = ambilKodeTengahKoked(koked);
+  if (!mid3) return true;
+  return !SET_KOKED_STANDAR_PETUGAS.has(mid3);
+}
+
+function bukaModalTetapkanPetugasDariAdmin() {
+  const adminModalEl = document.getElementById('adminModal');
+  const inst = adminModalEl ? bootstrap.Modal.getInstance(adminModalEl) : null;
+  if (inst) inst.hide();
+  setTimeout(() => bukaModalTetapkanPetugasLuarKoked(), 250);
+}
+
+async function bukaModalTetapkanPetugasLuarKoked() {
+  document.getElementById("statusModalLuarKoked").innerHTML = "";
+  const inputCari = document.getElementById("lkInputCari");
+  if (inputCari) inputCari.value = "";
+  pilihanPendingLuarKoked = {};
+  perbaruiCounterPendingLuarKoked();
+
+  if (daftarMasterPetugas.length === 0) {
+    try {
+      const { data } = await db.from('master_petugas').select('*').order('kode');
+      if (data) {
+        daftarMasterPetugas = data.filter(p => p.kode !== 'BARU');
+        daftarMasterPetugas.sort((a, b) => bandingkanKodePetugas(a.kode, b.kode));
+      }
+    } catch (e) {}
+  }
+
+  // Isi dropdown petugas massal (hanya c01 - c36 / petugas non-PLN non-BARU)
+  const selMassal = document.getElementById("lkSelectPetugasMassal");
+  if (selMassal) {
+    let optHtml = '<option value="">-- Pilih Petugas --</option>';
+    daftarMasterPetugas.forEach(p => {
+      const kd = String(p.kode || "").trim();
+      if (!kd || kd.toUpperCase() === "PLN" || kd.toUpperCase() === "BARU") return;
+      optHtml += '<option value="' + kd + '">' + kd.toUpperCase() + ' - ' + (p.nama_petugas || kd) + '</option>';
+    });
+    selMassal.innerHTML = optHtml;
+  }
+
+  const modalEl = bootstrap.Modal.getOrCreateInstance(document.getElementById('tetapkanPetugasLuarKokedModal'));
+  modalEl.show();
+
+  await muatDataPelangganLuarKoked();
+}
+
+async function muatDataPelangganLuarKoked() {
+  const tbody = document.getElementById("tbodyPelangganLuarKoked");
+  const statusEl = document.getElementById("statusModalLuarKoked");
+  const sumber = document.getElementById("lkSumberScan")?.value || "tunggakan_baru";
+  const filterStatusEl = document.getElementById("lkFilterStatus");
+
+  pilihanPendingLuarKoked = {};
+  perbaruiCounterPendingLuarKoked();
+  if (statusEl) statusEl.innerHTML = "";
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-primary py-4 fw-bold"><div class="spinner-border spinner-border-sm me-2"></div>Memindai pelanggan daya &le; 33.000 VA dari server Supabase...</td></tr>';
+  }
+
+  try {
+    const customMap = await ambilSemuaMappingIdpelKhususSafe();
+    const namaPetugasMap = {};
+    daftarMasterPetugas.forEach(p => {
+      if (p.kode) namaPetugasMap[String(p.kode).toLowerCase()] = p.nama_petugas || p.kode;
+    });
+
+    let hasilList = [];
+
+    if (sumber === "tunggakan_baru") {
+      if (filterStatusEl) filterStatusEl.value = "belum";
+      let from = 0;
+      const step = 1000;
+      while (true) {
+        const { data, error } = await db
+          .from('data_tunggakan')
+          .select('idpel,koked,nama,tarif,daya,alamat,lembar,jumlah,gardu,kode,nama_petugas,is_invoice')
+          .lte('daya', 33000)
+          .or('kode.is.null,kode.eq.,kode.eq.BARU,kode.eq.TANPA-KODE')
+          .order('koked', { ascending: true })
+          .order('idpel', { ascending: true })
+          .range(from, from + step - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        data.forEach(r => {
+          const idp = String(r.idpel || "").trim();
+          const mappedKd = customMap[idp] || "";
+          hasilList.push({
+            idpel: idp,
+            koked: String(r.koked || "").trim(),
+            nama: String(r.nama || "-").trim(),
+            alamat: String(r.alamat || "-").trim(),
+            tarif: String(r.tarif || "-").trim(),
+            daya: parseInt(String(r.daya || "0").replace(/[^0-9]/g, ""), 10) || 0,
+            gardu: formatGarduPendek(r.gardu),
+            lembar: parseInt(r.lembar || 1, 10) || 1,
+            jumlah: parseIDR(r.jumlah),
+            kode_sekarang: String(r.kode || "BARU").trim() || "BARU",
+            nama_petugas_sekarang: String(r.nama_petugas || "").trim(),
+            kode_mapping: mappedKd,
+            nama_mapping: mappedKd ? (namaPetugasMap[mappedKd.toLowerCase()] || mappedKd) : ""
+          });
+        });
+        if (data.length < step) break;
+        from += step;
+      }
+
+    } else if (sumber === "tunggakan_semua_luar") {
+      if (filterStatusEl && filterStatusEl.value === "belum") filterStatusEl.value = "semua";
+      const { count, error: cntErr } = await db
+        .from('data_tunggakan')
+        .select('idpel', { count: 'exact', head: true })
+        .lte('daya', 33000);
+      if (cntErr) throw cntErr;
+
+      const totalRows = count || 0;
+      const step = 1000;
+      const daftarFrom = [];
+      for (let f = 0; f < totalRows; f += step) daftarFrom.push(f);
+
+      let scanned = 0;
+      for (let i = 0; i < daftarFrom.length; i += 4) {
+        const grup = daftarFrom.slice(i, i + 4);
+        if (tbody) {
+          tbody.innerHTML = '<tr><td colspan="7" class="text-center text-primary py-4 fw-bold">⏳ Memindai data tunggakan daya &le; 33.000 VA... (' + scanned.toLocaleString("id-ID") + ' / ' + totalRows.toLocaleString("id-ID") + ')</td></tr>';
+        }
+        const resGrup = await Promise.all(grup.map(f =>
+          db.from('data_tunggakan')
+            .select('idpel,koked,nama,tarif,daya,alamat,lembar,jumlah,gardu,kode,nama_petugas')
+            .lte('daya', 33000)
+            .order('idpel', { ascending: true })
+            .range(f, f + step - 1)
+        ));
+        resGrup.forEach(res => {
+          if (res.error) throw res.error;
+          if (!res.data) return;
+          scanned += res.data.length;
+          res.data.forEach(r => {
+            const kk = String(r.koked || "").trim();
+            const kdSkrg = String(r.kode || "").trim().toUpperCase();
+            if (apakahKokedDiLuarPetugas(kk) || !kdSkrg || kdSkrg === "BARU" || kdSkrg === "TANPA-KODE") {
+              const idp = String(r.idpel || "").trim();
+              const mappedKd = customMap[idp] || "";
+              hasilList.push({
+                idpel: idp,
+                koked: kk,
+                nama: String(r.nama || "-").trim(),
+                alamat: String(r.alamat || "-").trim(),
+                tarif: String(r.tarif || "-").trim(),
+                daya: parseInt(String(r.daya || "0").replace(/[^0-9]/g, ""), 10) || 0,
+                gardu: formatGarduPendek(r.gardu),
+                lembar: parseInt(r.lembar || 1, 10) || 1,
+                jumlah: parseIDR(r.jumlah),
+                kode_sekarang: String(r.kode || "BARU").trim() || "BARU",
+                nama_petugas_sekarang: String(r.nama_petugas || "").trim(),
+                kode_mapping: mappedKd,
+                nama_mapping: mappedKd ? (namaPetugasMap[mappedKd.toLowerCase()] || mappedKd) : ""
+              });
+            }
+          });
+        });
+      }
+
+    } else if (sumber === "master_luar") {
+      if (filterStatusEl && filterStatusEl.value === "belum") filterStatusEl.value = "semua";
+      const { data: sampleM, error: sErr } = await db.from('dataplg3').select('*').limit(1);
+      if (sErr) throw sErr;
+      if (!sampleM || sampleM.length === 0) throw new Error("Tabel dataplg3 kosong.");
+
+      const mKeys = Object.keys(sampleM[0]);
+      const colIdpel = mKeys.find(k => k.toLowerCase() === 'idpel') || 'IDPEL';
+      const colDaya  = mKeys.find(k => k.toLowerCase() === 'daya') || 'DAYA';
+      const isDayaNum = (typeof sampleM[0][colDaya] === 'number');
+      const colIdpelSafe = /\s/.test(colIdpel) ? '"' + colIdpel + '"' : colIdpel;
+
+      let qCount = db.from('dataplg3').select(colIdpelSafe, { count: 'exact', head: true });
+      if (isDayaNum) qCount = qCount.lte(colDaya, 33000);
+      const { count, error: cntErr } = await qCount;
+      if (cntErr) throw cntErr;
+
+      const totalRows = count || 0;
+      const step = 1000;
+      const daftarFrom = [];
+      for (let f = 0; f < totalRows; f += step) daftarFrom.push(f);
+
+      let scanned = 0;
+      for (let i = 0; i < daftarFrom.length; i += 4) {
+        const grup = daftarFrom.slice(i, i + 4);
+        if (tbody) {
+          tbody.innerHTML = '<tr><td colspan="7" class="text-center text-primary py-4 fw-bold">⏳ Memindai Master Pelanggan (dataplg3)... (' + scanned.toLocaleString("id-ID") + ' / ' + totalRows.toLocaleString("id-ID") + ')</td></tr>';
+        }
+        const resGrup = await Promise.all(grup.map(f => {
+          let q = db.from('dataplg3').select('*').order(colIdpel, { ascending: true }).range(f, f + step - 1);
+          if (isDayaNum) q = q.lte(colDaya, 33000);
+          return q;
+        }));
+        resGrup.forEach(res => {
+          if (res.error) throw res.error;
+          if (!res.data) return;
+          scanned += res.data.length;
+          res.data.forEach(r => {
+            const dy = parseInt(String(ambilNilaiKolomFleksibel(r, ['DAYA', 'daya']) || "0").replace(/[^0-9]/g, ""), 10) || 0;
+            if (dy > 33000) return;
+            const kk = String(ambilNilaiKolomFleksibel(r, ['KDDK', 'kddk', 'KOKED', 'koked']) || "").trim();
+            if (apakahKokedDiLuarPetugas(kk)) {
+              const idp = String(ambilNilaiKolomFleksibel(r, ['IDPEL', 'idpel']) || "").trim();
+              if (!idp) return;
+              const mappedKd = customMap[idp] || "";
+              hasilList.push({
+                idpel: idp,
+                koked: kk,
+                nama: String(ambilNilaiKolomFleksibel(r, ['NAMA', 'nama']) || "-").trim(),
+                alamat: String(ambilNilaiKolomFleksibel(r, ['ALAMAT', 'alamat']) || "-").trim(),
+                tarif: String(ambilNilaiKolomFleksibel(r, ['TARIF', 'tarif']) || "-").trim(),
+                daya: dy,
+                gardu: formatGarduPendek(ambilNilaiKolomFleksibel(r, ['NAMA GARDU', 'NOMOR GARDU', 'nama_gardu', 'gardu'])),
+                lembar: 0,
+                jumlah: 0,
+                kode_sekarang: mappedKd || "BARU",
+                nama_petugas_sekarang: mappedKd ? (namaPetugasMap[mappedKd.toLowerCase()] || mappedKd) : "",
+                kode_mapping: mappedKd,
+                nama_mapping: mappedKd ? (namaPetugasMap[mappedKd.toLowerCase()] || mappedKd) : ""
+              });
+            }
+          });
+        });
+      }
+    }
+
+    // Urutkan: yang belum punya petugas (BARU) di atas, lalu berdasarkan KOKED dan IDPEL
+    hasilList.sort((a, b) => {
+      const aBelum = (!a.kode_mapping && (a.kode_sekarang.toUpperCase() === "BARU" || a.kode_sekarang.toUpperCase() === "TANPA-KODE" || !a.kode_sekarang)) ? 0 : 1;
+      const bBelum = (!b.kode_mapping && (b.kode_sekarang.toUpperCase() === "BARU" || b.kode_sekarang.toUpperCase() === "TANPA-KODE" || !b.kode_sekarang)) ? 0 : 1;
+      if (aBelum !== bBelum) return aBelum - bBelum;
+      if (a.koked !== b.koked) return a.koked.localeCompare(b.koked, undefined, { numeric: true });
+      return a.idpel.localeCompare(b.idpel, undefined, { numeric: true });
+    });
+
+    daftarPelangganLuarKoked = hasilList;
+    renderTabelPelangganLuarKoked();
+  } catch (err) {
+    if (tbody) {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-3 fw-bold">❌ Gagal memuat data: ' + err.message + '</td></tr>';
+    }
+  }
+}
+
+function getFilteredLuarKoked() {
+  const fStatus = document.getElementById("lkFilterStatus")?.value || "belum";
+  const kw = (document.getElementById("lkInputCari")?.value || "").trim().toLowerCase();
+
+  return daftarPelangganLuarKoked.filter(r => {
+    const kdEff = r.kode_mapping || (r.kode_sekarang.toUpperCase() !== "BARU" && r.kode_sekarang.toUpperCase() !== "TANPA-KODE" ? r.kode_sekarang : "");
+    const sudahAda = Boolean(kdEff);
+    if (fStatus === "belum" && sudahAda) return false;
+    if (fStatus === "sudah" && !sudahAda) return false;
+    if (kw) {
+      const gab = (r.idpel + " " + r.nama + " " + r.alamat + " " + r.koked + " " + r.gardu + " " + r.kode_sekarang + " " + r.kode_mapping).toLowerCase();
+      if (!gab.includes(kw)) return false;
+    }
+    return true;
+  });
+}
+
+function renderTabelPelangganLuarKoked() {
+  const tbody = document.getElementById("tbodyPelangganLuarKoked");
+  const badgeTotal = document.getElementById("lkBadgeTotal");
+  const chkAll = document.getElementById("lkChkAll");
+  if (chkAll) chkAll.checked = false;
+  if (!tbody) return;
+
+  const filtered = getFilteredLuarKoked();
+  if (badgeTotal) badgeTotal.innerText = filtered.length.toLocaleString("id-ID") + " Pelanggan";
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-success py-4 fw-bold">✅ Tidak ada pelanggan daya &le; 33.000 VA yang belum memiliki petugas pada filter ini!</td></tr>';
+    perbaruiCounterTerpilihLuarKoked();
+    return;
+  }
+
+  let optPetugasBase = '<option value="">-- Pilih Petugas --</option>';
+  daftarMasterPetugas.forEach(p => {
+    const kd = String(p.kode || "").trim();
+    if (!kd || kd.toUpperCase() === "PLN" || kd.toUpperCase() === "BARU") return;
+    optPetugasBase += '<option value="' + kd + '">' + kd.toUpperCase() + ' - ' + (p.nama_petugas || kd) + '</option>';
+  });
+
+  const maxTampil = 300;
+  let html = "";
+  filtered.slice(0, maxTampil).forEach(r => {
+    const idSafe = String(r.idpel || "").replace(/'/g, "\\'");
+    const mid3 = ambilKodeTengahKoked(r.koked);
+    const kdEff = r.kode_mapping || (r.kode_sekarang.toUpperCase() !== "BARU" && r.kode_sekarang.toUpperCase() !== "TANPA-KODE" ? r.kode_sekarang : "");
+    const selectedVal = pilihanPendingLuarKoked[r.idpel] !== undefined ? pilihanPendingLuarKoked[r.idpel] : kdEff;
+    const isDirty = pilihanPendingLuarKoked[r.idpel] !== undefined && pilihanPendingLuarKoked[r.idpel] !== kdEff;
+
+    const badgeStatus = kdEff
+      ? '<span class="badge bg-success">' + kdEff.toUpperCase() + '</span><div class="text-muted" style="font-size:0.68rem;">' + (r.nama_mapping || r.nama_petugas_sekarang || '') + '</div>'
+      : '<span class="badge bg-danger">BARU / Belum Ada</span>';
+
+    const infoLembar = r.lembar > 0
+      ? '<span class="badge bg-info text-dark ms-1">L' + r.lembar + '</span>'
+      : '';
+
+    const kokedBadge = r.koked
+      ? '<span class="fw-bold text-dark">' + r.koked + '</span>' + (mid3 ? ' <span class="badge bg-warning text-dark" title="3 huruf rute di luar 42 kode petugas">' + mid3 + '</span>' : '')
+      : '<span class="badge bg-secondary">Koked Kosong</span>';
+
+    const selOptions = optPetugasBase.replace(
+      'value="' + selectedVal + '"',
+      'value="' + selectedVal + '" selected'
+    );
+
+    html +=
+      '<tr class="' + (isDirty ? 'table-warning' : '') + '">' +
+        '<td class="text-center"><input type="checkbox" class="form-check-input lk-row-chk" value="' + idSafe + '" onchange="perbaruiCounterTerpilihLuarKoked()"></td>' +
+        '<td class="text-nowrap">' +
+          '<div class="fw-bold text-primary">' + r.idpel + infoLembar + '</div>' +
+          '<div class="text-muted" style="font-size:0.70rem;">' + r.tarif + ' / <b>' + r.daya.toLocaleString("id-ID") + ' VA</b></div>' +
+        '</td>' +
+        '<td>' +
+          '<div class="fw-bold text-dark">' + r.nama + '</div>' +
+          '<div class="text-muted" style="font-size:0.70rem;">' + r.alamat + '</div>' +
+        '</td>' +
+        '<td>' +
+          '<div>' + kokedBadge + '</div>' +
+          '<div class="text-muted" style="font-size:0.70rem;">' + (r.gardu || '-') + '</div>' +
+        '</td>' +
+        '<td class="text-center">' + badgeStatus + '</td>' +
+        '<td>' +
+          '<select id="lkSel-' + r.idpel + '" class="form-select form-select-sm fw-bold ' + (isDirty ? 'border-warning' : 'border-primary') + '" onchange="ubahPilihanPetugasLuarKoked(\'' + idSafe + '\', this.value)">' +
+            selOptions +
+          '</select>' +
+        '</td>' +
+        '<td class="text-center">' +
+          '<button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" onclick="simpanSatuPilihanLuarKoked(\'' + idSafe + '\')">💾 Simpan</button>' +
+        '</td>' +
+      '</tr>';
+  });
+
+  if (filtered.length > maxTampil) {
+    html += '<tr><td colspan="7" class="text-center text-muted py-2">Menampilkan 300 dari ' + filtered.length.toLocaleString("id-ID") + ' pelanggan. Gunakan kotak pencarian di atas untuk menyaring.</td></tr>';
+  }
+
+  tbody.innerHTML = html;
+  perbaruiCounterTerpilihLuarKoked();
+}
+
+function toggleCentangSemuaLuarKoked(checked) {
+  document.querySelectorAll(".lk-row-chk").forEach(c => { c.checked = checked; });
+  perbaruiCounterTerpilihLuarKoked();
+}
+
+function perbaruiCounterTerpilihLuarKoked() {
+  const cnt = document.querySelectorAll(".lk-row-chk:checked").length;
+  const el = document.getElementById("lkBadgeTerpilih");
+  if (el) el.innerText = cnt + " Dicentang";
+}
+
+function perbaruiCounterPendingLuarKoked() {
+  const cnt = Object.keys(pilihanPendingLuarKoked).filter(id => pilihanPendingLuarKoked[id]).length;
+  const el = document.getElementById("lkCountPending");
+  if (el) el.innerText = cnt;
+}
+
+function ubahPilihanPetugasLuarKoked(idpel, kodeBaru) {
+  if (kodeBaru) {
+    pilihanPendingLuarKoked[idpel] = kodeBaru;
+  } else {
+    delete pilihanPendingLuarKoked[idpel];
+  }
+  const sel = document.getElementById("lkSel-" + idpel);
+  if (sel && sel.closest("tr")) {
+    sel.closest("tr").classList.toggle("table-warning", Boolean(kodeBaru));
+  }
+  perbaruiCounterPendingLuarKoked();
+}
+
+function terapkanPetugasMassalKeCentang() {
+  const kodeMassal = document.getElementById("lkSelectPetugasMassal")?.value || "";
+  const statusEl = document.getElementById("statusModalLuarKoked");
+  if (!kodeMassal) {
+    if (statusEl) statusEl.innerHTML = '<span class="text-danger">⚠️ Pilih petugas terlebih dahulu di dropdown Set Massal!</span>';
+    return;
+  }
+  const checkedBoxes = document.querySelectorAll(".lk-row-chk:checked");
+  if (checkedBoxes.length === 0) {
+    if (statusEl) statusEl.innerHTML = '<span class="text-danger">⚠️ Centang minimal 1 pelanggan di tabel terlebih dahulu!</span>';
+    return;
+  }
+  checkedBoxes.forEach(chk => {
+    const idpel = chk.value;
+    pilihanPendingLuarKoked[idpel] = kodeMassal;
+    const sel = document.getElementById("lkSel-" + idpel);
+    if (sel) {
+      sel.value = kodeMassal;
+      if (sel.closest("tr")) sel.closest("tr").classList.add("table-warning");
+    }
+  });
+  perbaruiCounterPendingLuarKoked();
+  if (statusEl) {
+    statusEl.innerHTML = '<span class="text-primary">✅ Petugas <b>' + kodeMassal.toUpperCase() + '</b> diterapkan ke ' + checkedBoxes.length + ' pelanggan. Klik tombol hijau <b>💾 Simpan Semua Pilihan</b> untuk menyimpan ke server!</span>';
+  }
+}
+
+async function simpanSatuPilihanLuarKoked(idpel) {
+  const statusEl = document.getElementById("statusModalLuarKoked");
+  const sel = document.getElementById("lkSel-" + idpel);
+  const kode = sel ? sel.value : (pilihanPendingLuarKoked[idpel] || "");
+  if (!kode) {
+    if (statusEl) statusEl.innerHTML = '<span class="text-danger">⚠️ Pilih petugas untuk IDPEL ' + idpel + ' terlebih dahulu!</span>';
+    return;
+  }
+
+  try {
+    const hasil = await terapkanDaftarMappingKeDataTunggakan([{ idpel, kode }], statusEl, true);
+    delete pilihanPendingLuarKoked[idpel];
+    perbaruiCounterPendingLuarKoked();
+
+    sheetCache = {};
+    await muatDataPelangganLuarKoked();
+    loadSheet(currentSheet, true);
+
+    if (statusEl) {
+      statusEl.innerHTML = '<span class="text-success">✅ IDPEL <b>' + idpel + '</b> berhasil ditetapkan ke petugas <b>' + kode.toUpperCase() + '</b> (tersimpan permanen &amp; rekap langsung diperbarui)!</span>';
+    }
+  } catch (err) {
+    if (statusEl) statusEl.innerHTML = '<span class="text-danger">❌ Gagal menyimpan: ' + err.message + '</span>';
+  }
+}
+
+async function simpanSemuaPilihanLuarKoked() {
+  const statusEl = document.getElementById("statusModalLuarKoked");
+  const btn = document.getElementById("btnLkSimpanSemua");
+  const daftarPair = Object.entries(pilihanPendingLuarKoked)
+    .filter(([id, kd]) => id && kd)
+    .map(([idpel, kode]) => ({ idpel, kode }));
+
+  if (daftarPair.length === 0) {
+    if (statusEl) statusEl.innerHTML = '<span class="text-warning text-dark">⚠️ Belum ada pilihan petugas baru yang diubah. Pilih petugas di dropdown tabel terlebih dahulu.</span>';
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const hasil = await terapkanDaftarMappingKeDataTunggakan(daftarPair, statusEl, true);
+    pilihanPendingLuarKoked = {};
+    perbaruiCounterPendingLuarKoked();
+
+    sheetCache = {};
+    await muatDataPelangganLuarKoked();
+    loadSheet(currentSheet, true);
+
+    if (statusEl) {
+      statusEl.innerHTML = '<span class="text-success">✅ Berhasil menetapkan petugas untuk <b>' + hasil.validCount.toLocaleString("id-ID") + ' pelanggan</b> (permanen di server &amp; rekap bulan ini langsung diperbarui)!</span>';
+    }
+  } catch (err) {
+    if (statusEl) statusEl.innerHTML = '<span class="text-danger">❌ Gagal menyimpan massal: ' + err.message + '</span>';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function exportExcelPelangganLuarKoked() {
+  if (window.AppInventor) {
+    alert("Fitur download Excel hanya tersedia melalui Web Browser (Chrome/Safari).");
+    return;
+  }
+  const rows = getFilteredLuarKoked();
+  if (rows.length === 0) {
+    alert("Tidak ada data untuk didownload.");
+    return;
+  }
+  const dataOut = rows.map(r => ({
+    IDPEL: r.idpel,
+    KOKED: r.koked,
+    KODE_TENGAH: ambilKodeTengahKoked(r.koked),
+    NAMA: r.nama,
+    ALAMAT: r.alamat,
+    TARIF: r.tarif,
+    DAYA: r.daya,
+    GARDU: r.gardu,
+    STATUS_SEKARANG: r.kode_mapping || r.kode_sekarang,
+    NAMA_PETUGAS: r.nama_mapping || r.nama_petugas_sekarang
+  }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dataOut), "Luar_Koked");
+  XLSX.writeFile(wb, "Pelanggan_Daya_33000_Kebawah_Luar_Koked.xlsx");
 }
 
 loadSheet(new Date().getDate() >= 21 ? "lembar1" : "lembar2");
