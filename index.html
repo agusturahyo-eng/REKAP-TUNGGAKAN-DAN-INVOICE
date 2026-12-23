@@ -1262,6 +1262,7 @@ if (window.pdfjsLib) {
 }
 
 let allData = [], currentDetail = [], currentTitle = "", currentPetugas = "Semua", currentSheet = "lembar1";
+let currentKoordinator = null, isNavigatingBack = false;
 let historyStack = [], sortState = { key: 'koked', asc: true };
 let daftarMasterPetugas = [];
 let paksaTampilLembar1 = false;
@@ -1830,7 +1831,7 @@ async function ambilDataSheetDariSupabase(k, forceRefresh = false) {
 
 async function loadSheet(k, forceRefresh = false) {
   if (forceRefresh) sheetCache = {};
-  currentSheet = k; historyStack = []; currentPetugas = "Semua"; 
+  currentSheet = k; historyStack = []; currentPetugas = "Semua"; currentKoordinator = null;
   document.querySelectorAll(".nav-link").forEach(t => t.classList.remove("active"));
   const tabEl = document.getElementById("tab-" + k);
   if (tabEl) tabEl.classList.add("active");
@@ -1876,16 +1877,34 @@ async function loadSheet(k, forceRefresh = false) {
         '🕒 Tgl Update: <span class="text-danger fw-bold">' + waktuUpdateStr + ' WIB</span> &nbsp;|&nbsp; 🔄 Halaman Direfresh: <span class="text-primary fw-bold">' + waktuBuka + ' WIB</span>';
     }
 
-    renderPetugas();
+    renderKoordinator();
   } catch (err) {
     document.getElementById("viewAreaLayar").innerHTML = '<div class="alert alert-danger"><b>Gagal memuat data Supabase:</b> ' + err.message + '</div>';
   }
 }
 
-function pushView(fn) { historyStack.push(fn); document.getElementById("backBtn").classList.remove("d-none"); }
+function pushView(fn) {
+  if (!isNavigatingBack) {
+    historyStack.push(fn);
+  }
+  document.getElementById("backBtn").classList.toggle("d-none", historyStack.length === 0);
+}
 document.getElementById("backBtn").onclick = () => {
-  if (historyStack.length > 0) historyStack.pop()();
-  if (historyStack.length === 0) { document.getElementById("backBtn").classList.add("d-none"); renderPetugas(); }
+  if (historyStack.length > 0) {
+    const prevFn = historyStack.pop();
+    isNavigatingBack = true;
+    try {
+      prevFn();
+    } finally {
+      isNavigatingBack = false;
+    }
+    if (historyStack.length === 0) {
+      document.getElementById("backBtn").classList.add("d-none");
+    }
+  } else {
+    document.getElementById("backBtn").classList.add("d-none");
+    renderKoordinator();
+  }
 };
 
 function getWarnaProgress(persen, sisaLbr) {
@@ -1926,25 +1945,113 @@ function hitungTargetLembar(sisaSaldoLembar, startDay, targetEndDay) {
     return Math.ceil(sisaSaldoLembar / (targetEndDay - tglSekarang + 1));
 }
 
-function updateSummaryCards(kodePetugas = "Semua") {
+function normalisasiKoordinator(val) {
+  const s = String(val || "").trim();
+  return s === "" ? "TANPA KOORDINATOR" : s;
+}
+
+function ambilDaftarKoordinatorTerurut() {
+  const setK = new Set();
+  allData.forEach(r => setK.add(normalisasiKoordinator(r.koordinator)));
+  return Array.from(setK).sort((a, b) => a.toUpperCase().localeCompare(b.toUpperCase()));
+}
+
+function perbaruiBadgeLuarKokedToolbar() {
+  const badgeLk = document.getElementById("badgeBtnLuarKoked");
+  if (!badgeLk) return;
+  const jmlBaruLayar = allData.filter(r => {
+    const kd = String(r.kode || "").trim().toUpperCase();
+    const dy = parseInt(String(r.daya || "0").replace(/[^0-9]/g, ""), 10) || 0;
+    return dy <= 33000 && (!kd || kd === "BARU" || kd === "TANPA-KODE");
+  }).length;
+  if (jmlBaruLayar > 0) {
+    badgeLk.innerText = jmlBaruLayar;
+    badgeLk.classList.remove("d-none");
+  } else {
+    badgeLk.classList.add("d-none");
+  }
+}
+
+function buatBarNavigasiKoordinator(aktifMode) {
+  const daftarKoord = ambilDaftarKoordinatorTerurut();
+  const isKoordSummary = (aktifMode === null);
+  const isSemuaPtg = (aktifMode === "Semua");
+
+  let bar = '<div class="no-capture-rekap d-flex flex-wrap justify-content-center align-items-center gap-1 mb-2 p-2 bg-white rounded border shadow-sm">';
+  bar += '<span class="small fw-bold text-secondary me-1">🧭 Tampilan:</span>';
+  bar += '<button type="button" class="btn btn-sm fw-bold ' + (isKoordSummary ? 'btn-primary shadow-sm' : 'btn-outline-primary') + '" onclick="bukaRekapKoordinator()">📊 Rekap Per Koordinator</button>';
+
+  daftarKoord.forEach((kName, idx) => {
+    const isAktif = (aktifMode === kName);
+    const kSafe = kName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const palet = getPaletKoordinator(idx);
+    const styleAktif = isAktif
+      ? 'background-color:' + palet.solid + ';color:#0f172a;border:2px solid #0f172a;'
+      : 'background-color:#ffffff;color:#0f172a;border:1px solid #94a3b8;';
+    bar += '<button type="button" class="btn btn-sm fw-bold" style="' + styleAktif + '" onclick="openKoordinator(\'' + kSafe + '\')">' + kName + '</button>';
+  });
+
+  bar += '<button type="button" class="btn btn-sm fw-bold ' + (isSemuaPtg ? 'btn-dark shadow-sm' : 'btn-outline-dark') + '" onclick="openSemuaPetugas()">👥 Semua Petugas</button>';
+  bar += '</div>';
+  return bar;
+}
+
+function bukaRekapKoordinator() {
+  historyStack = [];
+  document.getElementById("backBtn").classList.add("d-none");
+  renderKoordinator();
+}
+
+function openKoordinator(namaKoord) {
+  historyStack = [() => renderKoordinator()];
+  document.getElementById("backBtn").classList.remove("d-none");
+  renderPetugas(namaKoord);
+}
+
+function openSemuaPetugas() {
+  historyStack = [() => renderKoordinator()];
+  document.getElementById("backBtn").classList.remove("d-none");
+  renderPetugas("Semua");
+}
+
+function renderTampilanRekapAktif() {
+  if (currentKoordinator === null) {
+    renderKoordinator();
+  } else {
+    renderPetugas(currentKoordinator);
+  }
+}
+
+function updateSummaryCards(kodePetugas = "Semua", filterKoord = null) {
   const sekarang = new Date();
   const tglTerakhirBulanIni = modeArsipAktif ? (infoArsipAktif.jmlHari || 31) : new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 0).getDate();
   const startDay = (currentSheet === 'lembar1') ? 21 : 1;
   const targetEndDay = (currentSheet === 'lembar1') ? tglTerakhirBulanIni : 20;
 
-  const dataSumber = (kodePetugas === "Semua") ? allData : allData.filter(r => r.kode === kodePetugas);
+  let dataSumber = allData;
+  if (kodePetugas && kodePetugas !== "Semua") {
+    dataSumber = allData.filter(r => (r.kode || "TANPA-KODE") === kodePetugas);
+  } else if (filterKoord && filterKoord !== "Semua") {
+    dataSumber = allData.filter(r => normalisasiKoordinator(r.koordinator) === filterKoord);
+  }
 
   let sumTotalLbr = 0, sumTotalRp = 0, sumSisaLbr = 0, sumSisaRp = 0;
   const sisaPerPetugas = {};
-  let labelNamaPetugas = "Semua Petugas";
+  let labelNamaFilter = "SEMUA PETUGAS";
+
+  if (kodePetugas && kodePetugas !== "Semua") {
+    labelNamaFilter = kodePetugas.toUpperCase();
+  } else if (filterKoord && filterKoord !== "Semua") {
+    labelNamaFilter = filterKoord;
+  }
 
   dataSumber.forEach(r => {
     let rp = parseIDR(r.jumlah);
     let st = getStatusLunas(r);
     let pKey = r.kode || "TANPA-KODE";
 
-    if (kodePetugas !== "Semua" && r.nama_petugas) {
-      labelNamaPetugas = r.kode.toUpperCase() + " - " + r.nama_petugas;
+    if (kodePetugas && kodePetugas !== "Semua" && r.nama_petugas) {
+      labelNamaFilter = r.kode.toUpperCase() + " - " + r.nama_petugas;
     }
 
     sumTotalLbr++;
@@ -1963,9 +2070,8 @@ function updateSummaryCards(kodePetugas = "Semua") {
   });
 
   let totalProgress = sumTotalLbr > 0 ? Math.round(((sumTotalLbr - sumSisaLbr) / sumTotalLbr) * 100) : 0;
-  let badgeFilter = kodePetugas === "Semua" 
-    ? '<span class="badge bg-secondary ms-1" style="font-size:0.65rem;">SEMUA PETUGAS</span>' 
-    : '<span class="badge bg-primary ms-1" style="font-size:0.65rem;">' + labelNamaPetugas + '</span>';
+  let badgeClass = (kodePetugas !== "Semua" || (filterKoord && filterKoord !== "Semua")) ? "bg-primary" : "bg-secondary";
+  let badgeFilter = '<span class="badge ' + badgeClass + ' ms-1" style="font-size:0.65rem;">' + labelNamaFilter + '</span>';
 
   document.getElementById("summaryArea").innerHTML = 
     '<div class="col-6 col-md-3"><div class="summary-card">' +
@@ -1987,7 +2093,187 @@ function updateSummaryCards(kodePetugas = "Semua") {
     '</div></div>';
 }
 
-function renderPetugas() {
+function renderKoordinator() {
+  currentKoordinator = null;
+  currentPetugas = "Semua";
+  const sekarang = new Date();
+  const tglHariIni = sekarang.getDate();
+
+  if (!modeArsipAktif && currentSheet === 'lembar1' && tglHariIni < 21 && !paksaTampilLembar1) {
+    document.getElementById("summaryArea").innerHTML = 
+      '<div class="col-12"><div class="alert alert-info shadow-sm d-flex flex-column flex-md-row justify-content-between align-items-center mb-0 gap-2">' +
+        '<div><h6 class="fw-bold mb-1">ℹ️ Masa Pembayaran Normal (Tanggal 1 s/d 20)</h6>' +
+        '<div class="small">Daftar tunggakan <b>Lembar 1</b> baru akan ditampilkan secara otomatis mulai <b>Tanggal 21</b> (khusus pelanggan yang tidak lunas pada tanggal 1–20). Selama tanggal 1–20, setiap update Pelunasan Harian tetap otomatis memotong saldo Lembar 1 di database.</div></div>' +
+        '<button class="btn btn-outline-primary btn-sm fw-bold text-nowrap" onclick="paksaTampilLembar1=true; loadSheet(\'lembar1\', true)">👁️ Intip Semua Data Lembar 1</button>' +
+      '</div></div>';
+    document.getElementById("viewAreaLayar").innerHTML = "";
+    perbaruiBadgeLuarKokedToolbar();
+    return;
+  }
+
+  updateSummaryCards("Semua", null);
+
+  const mapKoord = {};
+  const tglTerakhirBulanIni = modeArsipAktif ? (infoArsipAktif.jmlHari || 31) : new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 0).getDate();
+
+  let startDay = 1, targetEndDay = 31, displayEndDay = 31;
+  if (currentSheet === 'lembar1') {
+    startDay = 21; targetEndDay = tglTerakhirBulanIni; displayEndDay = tglTerakhirBulanIni;
+  } else {
+    startDay = 1; targetEndDay = 20; displayEndDay = tglTerakhirBulanIni;
+  }
+
+  allData.forEach(r => {
+    const kKey = normalisasiKoordinator(r.koordinator);
+    const pKey = r.kode || "TANPA-KODE";
+    const status = getStatusLunas(r);
+    const rp = parseIDR(r.jumlah);
+
+    if (!mapKoord[kKey]) {
+      mapKoord[kKey] = {
+        koordinator: kKey,
+        petugasSet: new Set(),
+        sisaPerPetugas: {},
+        j_total: 0, rp_total: 0, j_sisa: 0, rp_sisa: 0,
+        lunas_harian: {}, max_tgl_lunas: 0
+      };
+    }
+
+    mapKoord[kKey].petugasSet.add(pKey);
+    mapKoord[kKey].j_total++;
+    mapKoord[kKey].rp_total += rp;
+
+    if (status.isLunas) {
+      const hari = getDayFromTgl(status.tgl);
+      if (hari !== null) {
+        mapKoord[kKey].max_tgl_lunas = Math.max(mapKoord[kKey].max_tgl_lunas, hari);
+        mapKoord[kKey].lunas_harian[hari] = (mapKoord[kKey].lunas_harian[hari] || 0) + 1;
+      }
+    } else {
+      mapKoord[kKey].j_sisa++;
+      mapKoord[kKey].rp_sisa += rp;
+      mapKoord[kKey].sisaPerPetugas[pKey] = (mapKoord[kKey].sisaPerPetugas[pKey] || 0) + 1;
+    }
+  });
+
+  const sortedKoord = Object.values(mapKoord).sort((a, b) => a.koordinator.toUpperCase().localeCompare(b.koordinator.toUpperCase()));
+
+  let sumHarianGlobal = {};
+  sortedKoord.forEach(kObj => {
+    Object.keys(kObj.lunas_harian).forEach(d => {
+      sumHarianGlobal[d] = (sumHarianGlobal[d] || 0) + kObj.lunas_harian[d];
+    });
+  });
+
+  let h = buatBarNavigasiKoordinator(null) +
+          getHtmlLegendIndikator() +
+          '<div class="table-responsive rekap-container"><table class="table table-sm table-rekap" style="font-size: 0.78rem;"><thead style="position: sticky; top: 0; z-index: 2;"><tr>' +
+          '<th rowspan="2" class="align-middle text-center">NO</th>' +
+          '<th rowspan="2" class="align-middle freeze-col text-center">KOORDINATOR</th>' +
+          '<th rowspan="2" class="align-middle text-center">PTG</th>' +
+          '<th colspan="2" class="th-mint text-center">TOTAL SALDO</th>' +
+          '<th colspan="2" class="th-mint text-center">SALDO SAAT INI</th>' +
+          '<th rowspan="2" class="align-middle th-mint text-center">TARGET HARI INI</th>' +
+          '<th colspan="' + (displayEndDay - startDay + 1) + '" class="th-green text-center">JUMLAH LUNAS TANGGAL</th>' +
+          '<th rowspan="2" class="align-middle th-green text-center">PROGRES TOTAL</th>' +
+          '<th rowspan="2" class="align-middle th-green text-center">TANGGAL NIHIL</th>' +
+        '</tr><tr><th class="th-mint text-center">LEMBAR</th><th class="th-mint text-center">RUPIAH</th><th class="th-mint text-center">LEMBAR</th><th class="th-mint text-center">RUPIAH</th>';
+
+  for (let i = startDay; i <= displayEndDay; i++) { h += '<th class="th-green">' + i + '</th>'; }
+  h += '</tr></thead><tbody>';
+
+  let no = 1;
+  let sumTotalPtg = 0, sumTotalLbr = 0, sumTotalRp = 0, sumSisaLbr = 0, sumSisaRp = 0;
+  let sumTargetHarian = 0, globalMaxTglLunas = 0;
+
+  sortedKoord.forEach((kObj, idx) => {
+    const paletK = getPaletKoordinator(idx);
+    const jmlPtg = kObj.petugasSet.size;
+    const progress = kObj.j_total > 0 ? Math.round(((kObj.j_total - kObj.j_sisa) / kObj.j_total) * 100) : 0;
+
+    let targetKoord = 0;
+    Object.values(kObj.sisaPerPetugas).forEach(sisa => {
+      targetKoord += hitungTargetLembar(sisa, startDay, targetEndDay);
+    });
+
+    sumTotalPtg += jmlPtg;
+    sumTotalLbr += kObj.j_total;
+    sumTotalRp += kObj.rp_total;
+    sumSisaLbr += kObj.j_sisa;
+    sumSisaRp += kObj.rp_sisa;
+    sumTargetHarian += targetKoord;
+    globalMaxTglLunas = Math.max(globalMaxTglLunas, kObj.max_tgl_lunas);
+
+    const wTotal = getWarnaProgress(progress, kObj.j_sisa);
+    const tglNihil = kObj.j_sisa === 0 ? (kObj.max_tgl_lunas > 0 ? kObj.max_tgl_lunas : 'SELESAI') : 'BELUM';
+    const kSafe = kObj.koordinator.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+    let rowHtml = '<tr class="clickable" onclick="openKoordinator(\'' + kSafe + '\')" title="Klik untuk melihat daftar petugas di bawah ' + kObj.koordinator + '">' +
+      '<td style="background-color: #d9e2ef; color: #0f172a; font-weight: 700;">' + (no++) + '</td>' +
+      '<td class="text-start freeze-col fw-bold" style="background-color: ' + paletK.solid + '; color: #0f172a;">' + kObj.koordinator + '</td>' +
+      '<td class="fw-bold" style="background-color: ' + paletK.zebra + '; color: #0f172a;">' + jmlPtg + '</td>' +
+      '<td class="fw-semibold" style="background-color: ' + paletK.zebra + '; color: #0f172a;">' + kObj.j_total + '</td>' +
+      '<td class="text-end fw-semibold" style="background-color: ' + paletK.zebra + '; color: #0f172a;">Rp ' + kObj.rp_total.toLocaleString("id-ID") + '</td>' +
+      '<td class="fw-bold" style="background-color: ' + wTotal.bg + '; color: ' + wTotal.text + ';">' + kObj.j_sisa + '</td>' +
+      '<td class="text-end fw-bold" style="background-color: ' + wTotal.bg + '; color: ' + wTotal.text + ';">Rp ' + kObj.rp_sisa.toLocaleString("id-ID") + '</td>' +
+      '<td class="fw-bold text-primary fs-6" style="background-color: ' + paletK.zebra + ';">' + targetKoord + '</td>';
+
+    let sisaSimulasi = kObj.j_total;
+    for (let d = 1; d < startDay; d++) {
+      if (kObj.lunas_harian[d]) sisaSimulasi -= kObj.lunas_harian[d];
+    }
+
+    for (let i = startDay; i <= displayEndDay; i++) {
+      const val = kObj.lunas_harian[i] || 0;
+      const targetSimulasi = sisaSimulasi > 0 ? (i >= targetEndDay ? sisaSimulasi : Math.ceil(sisaSimulasi / (targetEndDay - i + 1))) : 0;
+      const persen = targetSimulasi > 0 ? Math.round((val / targetSimulasi) * 100) : (val > 0 ? 100 : 0);
+      const wHarian = (kObj.j_sisa === 0 && i >= kObj.max_tgl_lunas) ? { bg: '#1a73e8', text: '#ffffff' } : getWarnaProgress(persen, 1);
+      rowHtml += '<td style="background-color: ' + wHarian.bg + '; color: ' + wHarian.text + ';">' + val + '</td>';
+      sisaSimulasi -= val;
+    }
+
+    rowHtml += '<td class="fw-bold" style="background-color: ' + wTotal.bg + '; color: ' + wTotal.text + ';">' + progress + '%</td>' +
+               '<td class="fw-bold" style="background-color: ' + paletK.zebra + '; color: #0f172a;">' + tglNihil + '</td></tr>';
+    h += rowHtml;
+  });
+
+  const totalProgress = sumTotalLbr > 0 ? Math.round(((sumTotalLbr - sumSisaLbr) / sumTotalLbr) * 100) : 0;
+  const wGrandTotal = getWarnaProgress(totalProgress, sumSisaLbr);
+  const globalTglNihil = sumSisaLbr === 0 ? (globalMaxTglLunas > 0 ? globalMaxTglLunas : 'SELESAI') : 'BELUM';
+
+  h += '<tr class="fw-bold clickable" style="background-color: #5ce1e6; color: #0f172a; border-top: 2px solid #0f172a;" onclick="openSemuaPetugas()" title="Klik untuk menampilkan rekap lengkap semua petugas">' +
+      '<td colspan="2" class="text-center freeze-col" style="background-color: #5ce1e6; color: #0f172a;">SEMUA KOORDINATOR (LIHAT SEMUA PETUGAS)</td>' +
+      '<td style="background-color: #5ce1e6; color: #0f172a;">' + sumTotalPtg + '</td>' +
+      '<td style="background-color: #5ce1e6; color: #0f172a;">' + sumTotalLbr + '</td>' +
+      '<td class="text-end" style="background-color: #5ce1e6; color: #0f172a;">Rp ' + sumTotalRp.toLocaleString("id-ID") + '</td>' +
+      '<td style="background-color: ' + wGrandTotal.bg + '; color: ' + wGrandTotal.text + ';">' + sumSisaLbr + '</td>' +
+      '<td class="text-end" style="background-color: ' + wGrandTotal.bg + '; color: ' + wGrandTotal.text + ';">Rp ' + sumSisaRp.toLocaleString("id-ID") + '</td>' +
+      '<td style="background-color: #5ce1e6; color: #0f172a;" class="fs-6">' + sumTargetHarian + '</td>';
+
+  let globalSisaSimulasi = sumTotalLbr;
+  for (let d = 1; d < startDay; d++) {
+    if (sumHarianGlobal[d]) globalSisaSimulasi -= sumHarianGlobal[d];
+  }
+
+  for (let i = startDay; i <= displayEndDay; i++) {
+    const val = sumHarianGlobal[i] || 0;
+    const targetSimulasi = globalSisaSimulasi > 0 ? (i >= targetEndDay ? globalSisaSimulasi : Math.ceil(globalSisaSimulasi / (targetEndDay - i + 1))) : 0;
+    const persen = targetSimulasi > 0 ? Math.round((val / targetSimulasi) * 100) : (val > 0 ? 100 : 0);
+    const wTotalHarian = (sumSisaLbr === 0 && i >= globalMaxTglLunas) ? { bg: '#1a73e8', text: '#ffffff' } : getWarnaProgress(persen, 1);
+    h += '<td style="background-color: ' + wTotalHarian.bg + '; color: ' + wTotalHarian.text + ';">' + val + '</td>';
+    globalSisaSimulasi -= val;
+  }
+
+  h += '<td style="background-color: ' + wGrandTotal.bg + '; color: ' + wGrandTotal.text + ';">' + totalProgress + '%</td>' +
+       '<td style="background-color: #5ce1e6; color: #0f172a;">' + globalTglNihil + '</td></tr>';
+
+  document.getElementById("viewAreaLayar").innerHTML = h + '</tbody></table></div>';
+  perbaruiBadgeLuarKokedToolbar();
+}
+
+function renderPetugas(filterKoord = "Semua") {
+  const modeKoord = (filterKoord && filterKoord !== "Semua") ? filterKoord : "Semua";
+  currentKoordinator = modeKoord;
   currentPetugas = "Semua";
   const sekarang = new Date();
   const tglHariIni = sekarang.getDate();
@@ -2003,7 +2289,15 @@ function renderPetugas() {
     return;
   }
 
-  updateSummaryCards("Semua");
+  updateSummaryCards("Semua", modeKoord === "Semua" ? null : modeKoord);
+
+  const daftarKoordGlobal = ambilDaftarKoordinatorTerurut();
+  const indexWarnaMap = {};
+  daftarKoordGlobal.forEach((kName, idx) => { indexWarnaMap[kName] = idx; });
+
+  const dataSumber = modeKoord === "Semua"
+    ? allData
+    : allData.filter(r => normalisasiKoordinator(r.koordinator) === modeKoord);
 
   const map = {}; 
   const tglTerakhirBulanIni = modeArsipAktif ? (infoArsipAktif.jmlHari || 31) : new Date(sekarang.getFullYear(), sekarang.getMonth() + 1, 0).getDate();
@@ -2015,10 +2309,10 @@ function renderPetugas() {
       startDay = 1; targetEndDay = 20; displayEndDay = tglTerakhirBulanIni; 
   }
 
-  allData.forEach(r => {
+  dataSumber.forEach(r => {
     let groupKey = r.kode || "TANPA-KODE";
     let pName = r.nama_petugas || "Tanpa Nama"; 
-    let koordinator = r.koordinator || ""; 
+    let koordinator = normalisasiKoordinator(r.koordinator); 
     
     let status = getStatusLunas(r);
     let rp = parseIDR(r.jumlah);
@@ -2067,7 +2361,8 @@ function renderPetugas() {
     countPerKoord[kKey] = (countPerKoord[kKey] || 0) + 1;
   });
 
-  let h = getHtmlLegendIndikator() +
+  let h = buatBarNavigasiKoordinator(modeKoord) +
+          getHtmlLegendIndikator() +
           '<div class="table-responsive rekap-container"><table class="table table-sm table-rekap" style="font-size: 0.76rem;"><thead style="position: sticky; top: 0; z-index: 2;"><tr>' +
           '<th rowspan="2" class="align-middle text-center">NO</th>' +
           '<th rowspan="2" class="align-middle text-center">KOORDINATOR</th>' +
@@ -2088,17 +2383,17 @@ function renderPetugas() {
   let sumTotalLbr = 0, sumTotalRp = 0, sumSisaLbr = 0, sumSisaRp = 0;
   let sumTargetHarian = 0, globalMaxTglLunas = 0;
 
-  let lastKoord = null, indexWarnaKoord = -1, toggleBaris = 0;
+  let lastKoord = null, toggleBaris = 0;
 
   sorted.forEach(p => { 
     let isFirstOfKoord = false;
     if (p.koordinator !== lastKoord) {
         lastKoord = p.koordinator;
-        indexWarnaKoord++;
         toggleBaris = 0;
         isFirstOfKoord = true;
     }
-    const paletK = getPaletKoordinator(indexWarnaKoord);
+    const idxPalet = indexWarnaMap[p.koordinator] !== undefined ? indexWarnaMap[p.koordinator] : 0;
+    const paletK = getPaletKoordinator(idxPalet);
     let currentBgColor = (toggleBaris++ % 2 === 0) ? paletK.zebra : "#ffffff";
 
     let progress = p.j_total > 0 ? Math.round(((p.j_total - p.j_sisa) / p.j_total) * 100) : 0;
@@ -2113,8 +2408,9 @@ function renderPetugas() {
     let wTotal = getWarnaProgress(progress, p.j_sisa);
     let tglNihil = p.j_sisa === 0 ? (p.max_tgl_lunas > 0 ? p.max_tgl_lunas : 'SELESAI') : 'BELUM';
 
+    const kSafeRow = (p.koordinator || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
     let cellKoord = isFirstOfKoord
-      ? '<td rowspan="' + countPerKoord[p.koordinator || ""] + '" class="text-center fw-bold align-middle" style="background-color: ' + paletK.solid + '; color: #0f172a;">' + (p.koordinator || '-') + '</td>'
+      ? '<td rowspan="' + countPerKoord[p.koordinator || ""] + '" class="text-center fw-bold align-middle" style="background-color: ' + paletK.solid + '; color: #0f172a;" onclick="event.stopPropagation(); openKoordinator(\'' + kSafeRow + '\')" title="Klik untuk menampilkan khusus koordinator ' + (p.koordinator || '-') + '">' + (p.koordinator || '-') + '</td>'
       : '';
 
     let rowHtml = '<tr class="clickable" onclick="openPetugas(\'' + p.kode + '\')">' +
@@ -2151,9 +2447,11 @@ function renderPetugas() {
   let totalProgress = Math.round(((sumTotalLbr - sumSisaLbr) / sumTotalLbr) * 100) || 0;
   let wGrandTotal = getWarnaProgress(totalProgress, sumSisaLbr);
   let globalTglNihil = sumSisaLbr === 0 ? (globalMaxTglLunas > 0 ? globalMaxTglLunas : 'SELESAI') : 'BELUM';
+  const labelBarisTotal = modeKoord === "Semua" ? "JUMLAH KESELURUHAN" : ("JUMLAH " + modeKoord);
+  const modeKoordSafe = modeKoord.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
-  h += '<tr class="fw-bold clickable" style="background-color: #5ce1e6; color: #0f172a; border-top: 2px solid #0f172a;" onclick="openGlobal()">' +
-      '<td colspan="4" class="text-center freeze-col" style="background-color: #5ce1e6; color: #0f172a;">JUMLAH KESELURUHAN</td>' +
+  h += '<tr class="fw-bold clickable" style="background-color: #5ce1e6; color: #0f172a; border-top: 2px solid #0f172a;" onclick="openGlobal(\'' + modeKoordSafe + '\')">' +
+      '<td colspan="4" class="text-center freeze-col" style="background-color: #5ce1e6; color: #0f172a;">' + labelBarisTotal + '</td>' +
       '<td style="background-color: #5ce1e6; color: #0f172a;">' + sumTotalLbr + '</td><td class="text-end" style="background-color: #5ce1e6; color: #0f172a;">Rp ' + sumTotalRp.toLocaleString("id-ID") + '</td>' +
       '<td style="background-color: ' + wGrandTotal.bg + '; color: ' + wGrandTotal.text + ';">' + sumSisaLbr + '</td>' +
       '<td class="text-end" style="background-color: ' + wGrandTotal.bg + '; color: ' + wGrandTotal.text + ';">Rp ' + sumSisaRp.toLocaleString("id-ID") + '</td>' +
@@ -2176,22 +2474,7 @@ function renderPetugas() {
   h += '<td style="background-color: ' + wGrandTotal.bg + '; color: ' + wGrandTotal.text + ';">' + totalProgress + '%</td>' +
        '<td style="background-color: #5ce1e6; color: #0f172a;">' + globalTglNihil + '</td></tr>';
   document.getElementById("viewAreaLayar").innerHTML = h + '</tbody></table></div>';
-
-  // Perbarui badge jumlah pelanggan BARU / Tanpa Kode (daya <= 33.000 VA) di tombol toolbar
-  const badgeLk = document.getElementById("badgeBtnLuarKoked");
-  if (badgeLk) {
-    const jmlBaruLayar = allData.filter(r => {
-      const kd = String(r.kode || "").trim().toUpperCase();
-      const dy = parseInt(String(r.daya || "0").replace(/[^0-9]/g, ""), 10) || 0;
-      return dy <= 33000 && (!kd || kd === "BARU" || kd === "TANPA-KODE");
-    }).length;
-    if (jmlBaruLayar > 0) {
-      badgeLk.innerText = jmlBaruLayar;
-      badgeLk.classList.remove("d-none");
-    } else {
-      badgeLk.classList.add("d-none");
-    }
-  }
+  perbaruiBadgeLuarKokedToolbar();
 }
 
 // ============================================================================
@@ -3805,60 +4088,43 @@ function unduhFileHtmlOfflineDariRecordArsip(record) {
     '<script>\n' +
       'const ARSIP_DATA = ' + dataArsipJson + ';\n' +
       'const JML_HARI_ARSIP = ' + jmlHari + ';\n' +
+      'const modeArsipAktif = true;\n' +
+      'const infoArsipAktif = { periode: ' + JSON.stringify(labelPeriode) + ', waktuBackup: ' + JSON.stringify(waktuSimpan) + ', jmlHari: ' + jmlHari + ' };\n' +
       'let allData = ARSIP_DATA.lembar1 || [];\n' +
-      'let currentDetail = [], currentTitle = "", currentPetugas = "Semua", currentSheet = "lembar1";\n' +
+      'let currentDetail = [], currentTitle = "", currentPetugas = "Semua", currentSheet = "lembar1", currentKoordinator = null, isNavigatingBack = false, paksaTampilLembar1 = true;\n' +
       'let historyStack = [], sortState = { key: "koked", asc: true }, isPrinterUnlocked = false;\n' +
       'const parseIDR = ' + parseIDR.toString() + ';\n' +
       'const getStatusLunas = ' + getStatusLunas.toString() + ';\n' +
       'const parseTgl = ' + parseTgl.toString() + ';\n' +
       'const getDayFromTgl = ' + getDayFromTgl.toString() + ';\n' +
       'const getWarnaProgress = ' + getWarnaProgress.toString() + ';\n' +
+      'const getPaletKoordinator = ' + getPaletKoordinator.toString() + ';\n' +
+      'const getHtmlLegendIndikator = ' + getHtmlLegendIndikator.toString() + ';\n' +
       'const hitungTargetLembar = ' + hitungTargetLembar.toString() + ';\n' +
+      'const normalisasiKoordinator = ' + normalisasiKoordinator.toString() + ';\n' +
+      'const ambilDaftarKoordinatorTerurut = ' + ambilDaftarKoordinatorTerurut.toString() + ';\n' +
+      'const perbaruiBadgeLuarKokedToolbar = function() {};\n' +
+      'const buatBarNavigasiKoordinator = ' + buatBarNavigasiKoordinator.toString() + ';\n' +
+      'const bukaRekapKoordinator = ' + bukaRekapKoordinator.toString() + ';\n' +
+      'const openKoordinator = ' + openKoordinator.toString() + ';\n' +
+      'const openSemuaPetugas = ' + openSemuaPetugas.toString() + ';\n' +
+      'const updateSummaryCards = ' + updateSummaryCards.toString() + ';\n' +
+      'const renderKoordinator = ' + renderKoordinator.toString() + ';\n' +
+      'const renderPetugas = ' + renderPetugas.toString() + ';\n' +
       'const susunRekapUntukBackup = ' + susunRekapUntukBackup.toString() + ';\n' +
-      'function pushView(fn) { historyStack.push(fn); document.getElementById("backBtn").classList.remove("d-none"); }\n' +
+      'function pushView(fn) { if (!isNavigatingBack) historyStack.push(fn); document.getElementById("backBtn").classList.toggle("d-none", historyStack.length === 0); }\n' +
       'document.getElementById("backBtn").onclick = () => {\n' +
-      '  if (historyStack.length > 0) historyStack.pop()();\n' +
-      '  if (historyStack.length === 0) { document.getElementById("backBtn").classList.add("d-none"); renderPetugas(); }\n' +
+      '  if (historyStack.length > 0) { const fn = historyStack.pop(); isNavigatingBack = true; try { fn(); } finally { isNavigatingBack = false; } if (historyStack.length === 0) document.getElementById("backBtn").classList.add("d-none"); }\n' +
+      '  else { document.getElementById("backBtn").classList.add("d-none"); renderKoordinator(); }\n' +
       '};\n' +
       'function loadSheet(k) {\n' +
-      '  currentSheet = k; historyStack = []; currentPetugas = "Semua";\n' +
+      '  currentSheet = k; historyStack = []; currentPetugas = "Semua"; currentKoordinator = null;\n' +
       '  document.querySelectorAll(".nav-link").forEach(t => t.classList.remove("active"));\n' +
       '  const tabEl = document.getElementById("tab-" + k);\n' +
       '  if (tabEl) tabEl.classList.add("active");\n' +
       '  document.getElementById("backBtn").classList.add("d-none");\n' +
       '  allData = ARSIP_DATA[k] || [];\n' +
-      '  renderPetugas();\n' +
-      '}\n' +
-      'function updateSummaryCards(kodePetugas = "Semua") {\n' +
-      '  const startDay = (currentSheet === "lembar1") ? 21 : 1;\n' +
-      '  const targetEndDay = (currentSheet === "lembar1") ? JML_HARI_ARSIP : 20;\n' +
-      '  const dataSumber = (kodePetugas === "Semua") ? allData : allData.filter(r => r.kode === kodePetugas);\n' +
-      '  let sumTotalLbr = 0, sumTotalRp = 0, sumSisaLbr = 0, sumSisaRp = 0;\n' +
-      '  const sisaPerPetugas = {};\n' +
-      '  let labelNamaPetugas = "Semua Petugas";\n' +
-      '  dataSumber.forEach(r => {\n' +
-      '    let rp = parseIDR(r.jumlah);\n' +
-      '    let st = getStatusLunas(r);\n' +
-      '    let pKey = r.kode || "TANPA-KODE";\n' +
-      '    if (kodePetugas !== "Semua" && r.nama_petugas) labelNamaPetugas = r.kode.toUpperCase() + " - " + r.nama_petugas;\n' +
-      '    sumTotalLbr++; sumTotalRp += rp;\n' +
-      '    if (!st.isLunas) { sumSisaLbr++; sumSisaRp += rp; sisaPerPetugas[pKey] = (sisaPerPetugas[pKey] || 0) + 1; }\n' +
-      '  });\n' +
-      '  let sumTargetHarian = 0;\n' +
-      '  Object.values(sisaPerPetugas).forEach(sisa => { sumTargetHarian += hitungTargetLembar(sisa, startDay, targetEndDay); });\n' +
-      '  let totalProgress = sumTotalLbr > 0 ? Math.round(((sumTotalLbr - sumSisaLbr) / sumTotalLbr) * 100) : 0;\n' +
-      '  let badgeFilter = kodePetugas === "Semua" ? \'<span class="badge bg-secondary ms-1" style="font-size:0.65rem;">SEMUA PETUGAS</span>\' : \'<span class="badge bg-primary ms-1" style="font-size:0.65rem;">\' + labelNamaPetugas + \'</span>\';\n' +
-      '  document.getElementById("summaryArea").innerHTML = \n' +
-      '    \'<div class="col-6 col-md-3"><div class="summary-card"><div class="summary-label d-flex justify-content-between align-items-center"><span>Total Saldo Awal</span>\' + badgeFilter + \'</div><div class="summary-value text-dark">\' + sumTotalLbr.toLocaleString("id-ID") + \' Lbr <span class="text-muted fw-normal small">(Rp \' + sumTotalRp.toLocaleString("id-ID") + \')</span></div></div></div>\' +\n' +
-      '    \'<div class="col-6 col-md-3"><div class="summary-card"><div class="summary-label d-flex justify-content-between align-items-center"><span>Sisa Belum Lunas</span>\' + badgeFilter + \'</div><div class="summary-value text-danger">\' + sumSisaLbr.toLocaleString("id-ID") + \' Lbr <span class="text-muted fw-normal small">(Rp \' + sumSisaRp.toLocaleString("id-ID") + \')</span></div></div></div>\' +\n' +
-      '    \'<div class="col-6 col-md-3"><div class="summary-card"><div class="summary-label d-flex justify-content-between align-items-center"><span>Sudah Lunas</span>\' + badgeFilter + \'</div><div class="summary-value text-success">\' + (sumTotalLbr - sumSisaLbr).toLocaleString("id-ID") + \' Lbr <span class="text-muted fw-normal small">(Target Hari Ini: \' + sumTargetHarian + \')</span></div></div></div>\' +\n' +
-      '    \'<div class="col-6 col-md-3"><div class="summary-card"><div class="summary-label d-flex justify-content-between align-items-center"><span>Progres Capaian</span>\' + badgeFilter + \'</div><div class="summary-value text-primary">\' + totalProgress + \'%</div><div class="progress mt-1" style="height:6px;"><div class="progress-bar bg-primary" style="width:\' + totalProgress + \'%"></div></div></div></div>\';\n' +
-      '}\n' +
-      'function renderPetugas() {\n' +
-      '  currentPetugas = "Semua";\n' +
-      '  const hasil = susunRekapUntukBackup(allData, currentSheet, JML_HARI_ARSIP);\n' +
-      '  document.getElementById("summaryArea").innerHTML = hasil.summaryHtml;\n' +
-      '  document.getElementById("viewAreaLayar").innerHTML = hasil.tableHtml;\n' +
+      '  renderKoordinator();\n' +
       '}\n' +
       'const openPetugas = ' + openPetugas.toString() + ';\n' +
       'const openGlobal = ' + openGlobal.toString() + ';\n' +
@@ -3871,7 +4137,7 @@ function unduhFileHtmlOfflineDariRecordArsip(record) {
       'function renderDetail() {\n' +
       '  sortState = { key: "koked", asc: true };\n' +
       '  currentDetail.sort((a, b) => String(a.koked || "").localeCompare(String(b.koked || ""), undefined, {numeric: true}));\n' +
-      '  updateSummaryCards(currentPetugas || "Semua");\n' +
+      '  updateSummaryCards(currentPetugas || "Semua", (currentPetugas === "Semua" && currentKoordinator && currentKoordinator !== "Semua") ? currentKoordinator : null);\n' +
       '  document.getElementById("viewAreaLayar").innerHTML = \n' +
       '    \'<h6 class="text-center fw-bold small text-uppercase mb-2">\' + currentTitle.replace(/_/g," ") + \' (\' + currentDetail.length + \' Plg)</h6>\' +\n' +
       '    \'<div class="d-flex flex-wrap mb-2 gap-1">\' +\n' +
@@ -3885,6 +4151,7 @@ function unduhFileHtmlOfflineDariRecordArsip(record) {
       '  drawTable(currentDetail);\n' +
       '}\n' +
       'function showCardsByData() {}\n' +
+      'renderKoordinator();\n' +
     '<\/script></body></html>';
 
   const blob = new Blob([htmlOffline], { type: "text/html;charset=utf-8" });
@@ -4655,7 +4922,7 @@ async function terapkanPerubahanOpsiDariModalCetak() {
     allData = await ambilDataSheetDariSupabase('invoice', true);
     renderDaftarCheckboxHariBaca(kode);
     perbaruiInfoJumlahCetakF4(kode);
-    if (currentSheet === 'invoice') renderPetugas();
+    if (currentSheet === 'invoice') renderTampilanRekapAktif();
 
     statusEl.innerHTML = '<span class="text-success">✅ Daftar siap cetak petugas ' + kode.toUpperCase() + ' berhasil diperbarui!</span>';
   } catch (err) {
@@ -4710,7 +4977,7 @@ async function eksekusiCetakF4() {
         await db.from('data_tunggakan').update({ is_invoice: true }).in('idpel', idpels);
         if (currentSheet === 'invoice') {
           allData = await ambilDataSheetDariSupabase('invoice', true);
-          renderPetugas();
+          renderTampilanRekapAktif();
         }
       }
     } catch (err) {
@@ -4892,10 +5159,11 @@ function slotTopIndex(yTop, slotH) {
 }
 
 function openPetugas(k) {
-  currentPetugas = k; pushView(renderPetugas);
+  const prevKoord = (typeof currentKoordinator !== 'undefined' && currentKoordinator) ? currentKoordinator : "Semua";
+  currentPetugas = k; pushView(() => renderPetugas(prevKoord));
   updateSummaryCards(k);
 
-  const data = allData.filter(r => r.kode === k);
+  const data = allData.filter(r => (r.kode || 'TANPA-KODE') === k);
   let displayName = data.length > 0 ? (data[0].nama_petugas || k) : k;
   
   const lunas = data.filter(r => getStatusLunas(r).isLunas);
@@ -4943,16 +5211,24 @@ function openPetugas(k) {
   document.getElementById("viewAreaLayar").innerHTML = h;
 }
 
-function openGlobal() {
-  currentPetugas = "Semua"; pushView(renderPetugas);
-  updateSummaryCards("Semua");
+function openGlobal(filterKoord) {
+  const modeKoord = (filterKoord !== undefined && filterKoord !== null && filterKoord !== "")
+    ? filterKoord
+    : ((typeof currentKoordinator !== 'undefined' && currentKoordinator && currentKoordinator !== "Semua") ? currentKoordinator : "Semua");
+  currentPetugas = "Semua";
+  if (typeof currentKoordinator !== 'undefined') currentKoordinator = modeKoord;
+  pushView(() => renderPetugas(modeKoord));
+  updateSummaryCards("Semua", modeKoord === "Semua" ? null : modeKoord);
 
-  const lunas = allData.filter(r => getStatusLunas(r).isLunas);
-  const belum = allData.filter(r => !getStatusLunas(r).isLunas);
+  const normK = (v) => { const s = String(v || "").trim(); return s === "" ? "TANPA KOORDINATOR" : s; };
+  const dataSumber = modeKoord === "Semua" ? allData : allData.filter(r => normK(r.koordinator) === modeKoord);
+
+  const lunas = dataSumber.filter(r => getStatusLunas(r).isLunas);
+  const belum = dataSumber.filter(r => !getStatusLunas(r).isLunas);
   const byDate = {};
   
-  let totalPlg = allData.length;
-  let totalRp = allData.reduce((sum, r) => sum + parseIDR(r.jumlah), 0);
+  let totalPlg = dataSumber.length;
+  let totalRp = dataSumber.reduce((sum, r) => sum + parseIDR(r.jumlah), 0);
   
   lunas.forEach(r => { 
     let t = getStatusLunas(r).tgl;
@@ -4963,12 +5239,14 @@ function openGlobal() {
   const btnCetakF4 = (currentSheet === 'invoice' && isPrinterUnlocked) 
     ? '<button class="btn btn-primary btn-sm fw-bold" onclick="bukaModalCetakF4(\'Semua\')">🖨️ Cetak PDF F4 (4/Lembar) & Admin</button>' 
     : '';
+  const judulGlobal = modeKoord === "Semua" ? "Semua Petugas" : ("Koordinator: " + modeKoord);
+  const argExport = modeKoord === "Semua" ? "Semua" : ("KOORD::" + modeKoord.replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
   
   let h = '<div class="d-flex flex-column flex-md-row justify-content-between align-items-center mb-2 gap-2">' +
-             '<h6 class="text-primary fw-bold mb-0">Semua Petugas</h6>' +
+             '<h6 class="text-primary fw-bold mb-0">' + judulGlobal + '</h6>' +
              '<div class="d-flex gap-1 flex-wrap">' +
                btnCetakF4 +
-               '<button class="btn btn-success btn-sm fw-bold" onclick="exportSemuaExcel(\'Semua\')">📥 Download Data Lunas & Belum Lunas</button>' +
+               '<button class="btn btn-success btn-sm fw-bold" onclick="exportSemuaExcel(\'' + argExport + '\')">📥 Download Data Lunas & Belum Lunas</button>' +
              '</div>' +
            '</div>' +
            '<div class="table-responsive">' +
@@ -4997,9 +5275,14 @@ function exportExcel() {
 
 function exportSemuaExcel(k) {
   if (window.AppInventor) { alert("Trik Aplikasi: Fitur Download Excel hanya bisa digunakan lewat Web Browser (Chrome/Safari) agar tidak terjadi Error."); return; }
-  const dataToExport = k === "Semua" ? allData : allData.filter(r => r.kode === k);
+  const isKoordExport = String(k || "").startsWith("KOORD::");
+  const namaKoordExport = isKoordExport ? String(k).slice(7) : "";
+  const normK = (v) => { const s = String(v || "").trim(); return s === "" ? "TANPA KOORDINATOR" : s; };
+  const dataToExport = isKoordExport
+    ? allData.filter(r => normK(r.koordinator) === namaKoordExport)
+    : (k === "Semua" ? allData : allData.filter(r => r.kode === k));
   const wb = XLSX.utils.book_new();
-  if (k === "Semua" && typeof susunRekapUntukBackup === "function") {
+  if ((k === "Semua" || isKoordExport) && typeof susunRekapUntukBackup === "function") {
     const skrg = new Date();
     const jmlHari = (typeof JML_HARI_ARSIP !== "undefined") ? JML_HARI_ARSIP : ((typeof modeArsipAktif !== "undefined" && modeArsipAktif) ? (infoArsipAktif.jmlHari || 31) : new Date(skrg.getFullYear(), skrg.getMonth() + 1, 0).getDate());
     const rekap = susunRekapUntukBackup(dataToExport, currentSheet, jmlHari);
@@ -5009,7 +5292,8 @@ function exportSemuaExcel(k) {
   }
   const ws = XLSX.utils.json_to_sheet(dataToExport);
   XLSX.utils.book_append_sheet(wb, ws, "Rincian_Pelanggan");
-  XLSX.writeFile(wb, "Rekap_Semua_" + currentSheet + "_" + k + ".xlsx");
+  const labelSuffix = isKoordExport ? namaKoordExport.replace(/[^a-zA-Z0-9_-]/g, "_") : k;
+  XLSX.writeFile(wb, "Rekap_Semua_" + currentSheet + "_" + labelSuffix + ".xlsx");
 }
 
 function ambilNilaiKolomFleksibel(row, daftarKey) {
@@ -5602,9 +5886,28 @@ async function eksekusiDownloadKhusus() {
   }
 }
 
-function detailLunas(t) { currentTitle = "Lunas_" + t; currentDetail = allData.filter(r => r.kode === currentPetugas && getStatusLunas(r).isLunas && getStatusLunas(r).tgl === t); pushView(()=>openPetugas(currentPetugas)); renderDetail(); }
-function detailBelum() { currentTitle = "Belum_Lunas"; const p = currentPetugas; currentDetail = allData.filter(r => (p === "Semua" ? true : r.kode === p) && !getStatusLunas(r).isLunas); pushView(()=>(p==="Semua"?openGlobal():openPetugas(p))); renderDetail(); }
-function detailGlobalLunas(t) { currentTitle = "Global_Lunas_" + t; currentDetail = allData.filter(r => getStatusLunas(r).isLunas && getStatusLunas(r).tgl === t); pushView(openGlobal); renderDetail(); }
+function detailLunas(t) { currentTitle = "Lunas_" + t; const p = currentPetugas; currentDetail = allData.filter(r => (r.kode || 'TANPA-KODE') === p && getStatusLunas(r).isLunas && getStatusLunas(r).tgl === t); pushView(()=>openPetugas(p)); renderDetail(); }
+function detailBelum() {
+  currentTitle = "Belum_Lunas";
+  const p = currentPetugas;
+  const fk = (typeof currentKoordinator !== 'undefined' && currentKoordinator && currentKoordinator !== "Semua") ? currentKoordinator : "Semua";
+  const normK = (v) => { const s = String(v || "").trim(); return s === "" ? "TANPA KOORDINATOR" : s; };
+  currentDetail = allData.filter(r => {
+    if (getStatusLunas(r).isLunas) return false;
+    if (p !== "Semua") return (r.kode || "TANPA-KODE") === p;
+    return fk === "Semua" ? true : normK(r.koordinator) === fk;
+  });
+  pushView(() => (p === "Semua" ? openGlobal(fk) : openPetugas(p)));
+  renderDetail();
+}
+function detailGlobalLunas(t) {
+  const fk = (typeof currentKoordinator !== 'undefined' && currentKoordinator && currentKoordinator !== "Semua") ? currentKoordinator : "Semua";
+  const normK = (v) => { const s = String(v || "").trim(); return s === "" ? "TANPA KOORDINATOR" : s; };
+  currentTitle = (fk === "Semua" ? "Global_Lunas_" : (fk + "_Lunas_")) + t;
+  currentDetail = allData.filter(r => getStatusLunas(r).isLunas && getStatusLunas(r).tgl === t && (fk === "Semua" ? true : normK(r.koordinator) === fk));
+  pushView(() => openGlobal(fk));
+  renderDetail();
+}
 
 function renderDetail() {
   sortState = { key: 'koked', asc: true };
@@ -5614,7 +5917,7 @@ function renderDetail() {
     return String(v1).localeCompare(String(v2), undefined, {numeric: true});
   });
 
-  updateSummaryCards(currentPetugas || "Semua");
+  updateSummaryCards(currentPetugas || "Semua", (currentPetugas === "Semua" && currentKoordinator && currentKoordinator !== "Semua") ? currentKoordinator : null);
 
   const btnCetakF4 = (currentSheet === 'invoice' && currentTitle === "Belum_Lunas" && isPrinterUnlocked)
     ? '<button class="btn btn-primary btn-sm text-nowrap fw-bold" onclick="bukaModalCetakF4(\'' + currentPetugas + '\')">🖨️ CETAK F4 (4/LBR)</button>'
@@ -5669,7 +5972,7 @@ function showCardsByData(id, isReSort = false) {
   if (!isReSort) {
     pushView(renderDetail);
   }
-  updateSummaryCards(currentPetugas || "Semua");
+  updateSummaryCards(currentPetugas || "Semua", (currentPetugas === "Semua" && currentKoordinator && currentKoordinator !== "Semua") ? currentKoordinator : null);
 
   if (!window.urutanKartu) window.urutanKartu = 'koked';
 
@@ -6049,6 +6352,11 @@ async function buatCanvasRekapFullSatuHalaman() {
   wrapper.style.zIndex = "-1";
 
   const labelTab = currentSheet === 'lembar1' ? 'LEMBAR 1' : currentSheet === 'lembar2' ? 'LEMBAR 2' : currentSheet === 'lembar3' ? 'LEMBAR 3' : 'INVOICE';
+  let labelCakupan = "";
+  if (typeof currentKoordinator !== "undefined") {
+    if (currentKoordinator === null) labelCakupan = " — REKAP PER KOORDINATOR";
+    else if (currentKoordinator !== "Semua") labelCakupan = " — " + currentKoordinator.toUpperCase();
+  }
   const infoUpdateText = document.getElementById("updateInfo") ? document.getElementById("updateInfo").innerHTML : "";
   const subJudulMode = (typeof modeArsipAktif !== "undefined" && modeArsipAktif)
     ? '<span style="background:#212529;color:#fff;padding:2px 8px;border-radius:4px;font-size:12px;margin-right:6px;">ARSIP: ' + infoArsipAktif.periode.replace(/_/g, ' ').toUpperCase() + '</span>'
@@ -6059,7 +6367,7 @@ async function buatCanvasRekapFullSatuHalaman() {
   headerDiv.style.textAlign = "center";
   headerDiv.style.marginBottom = "12px";
   headerDiv.innerHTML =
-    '<div style="font-size:20px;font-weight:800;color:#0052cc;letter-spacing:0.3px;">⚡ REKAP TUNGGAKAN & INVOICE ULP TULUNG — TAB ' + labelTab + '</div>' +
+    '<div style="font-size:20px;font-weight:800;color:#0052cc;letter-spacing:0.3px;">⚡ REKAP TUNGGAKAN & INVOICE ULP TULUNG — TAB ' + labelTab + labelCakupan + '</div>' +
     '<div style="display:inline-block;margin-top:5px;padding:4px 14px;background:#ffffff;border:1px solid #cbd5e1;border-radius:20px;font-size:12px;color:#475569;">' +
       subJudulMode + infoUpdateText +
     '</div>';
@@ -6086,8 +6394,8 @@ async function buatCanvasRekapFullSatuHalaman() {
   const viewOrig = document.getElementById("viewAreaLayar");
   const viewClone = viewOrig.cloneNode(true);
 
-  // Sembunyikan input pencarian atau tombol aksi yang tidak perlu ikut difoto
-  viewClone.querySelectorAll("button, input, select, a.btn").forEach(el => {
+  // Sembunyikan bar filter, input pencarian, atau tombol aksi yang tidak perlu ikut difoto
+  viewClone.querySelectorAll(".no-capture-rekap, button, input, select, a.btn").forEach(el => {
     el.style.display = "none";
   });
 
@@ -6147,7 +6455,8 @@ async function copyAtauShareGambarRekapFull() {
   try {
     const canvas = await buatCanvasRekapFullSatuHalaman();
     const tglStr = new Date().toLocaleDateString("id-ID").replace(/\//g, "-");
-    lastGeneratedFileNameRekap = "Rekap_" + currentSheet.toUpperCase() + "_ULP_Tulung_" + tglStr + ".png";
+    const tagKoordFile = (currentKoordinator === null) ? "_PerKoordinator" : (currentKoordinator !== "Semua" ? "_" + currentKoordinator.replace(/[^a-zA-Z0-9_-]/g, "_") : "");
+    lastGeneratedFileNameRekap = "Rekap_" + currentSheet.toUpperCase() + tagKoordFile + "_ULP_Tulung_" + tglStr + ".png";
     lastGeneratedDataUrlRekap = canvas.toDataURL("image/png");
 
     const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png", 1.0));
